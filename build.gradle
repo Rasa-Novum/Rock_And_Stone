@@ -55,12 +55,14 @@ processResources {
 	def resourcePackFormat = project.resource_pack_format
 	inputs.properties "version": modVersion, "minecraft_version": minecraftVersion, "fabric_loader_min_version": fabricLoaderMinVersion, "resource_pack_format": resourcePackFormat
 
-	from(rootProject.file("templates/silentAdvancementsForHandbook")) {
-		into("resourcepacks/silent_advancements")
-	}
-
 	filesMatching("fabric.mod.json") {
 		expand "version": modVersion, "minecraft_version": minecraftVersion, "fabric_loader_min_version": fabricLoaderMinVersion, "java_version": project.java_version
+	}
+
+	if (minecraftVersion == "1.21.1") {
+		filesMatching("data/rockandstone/advancements/**/*.json") {
+			path = path.replace("/advancements/", "/advancement/")
+		}
 	}
 
 	exclude "META-INF/neoforge.mods.toml"

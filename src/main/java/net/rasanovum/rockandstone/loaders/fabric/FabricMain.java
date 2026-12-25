@@ -8,8 +8,6 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
-import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -43,7 +41,6 @@ public final class FabricMain implements ModInitializer {
         RockAndStone.initialize();
         RockAndStone.registerAdvancementTrigger();
         registerDataPackListener();
-        registerSilentAdvancementsPack();
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 OreScanner.register(dispatcher));
@@ -131,28 +128,5 @@ public final class FabricMain implements ModInitializer {
                         reloadProfiler, backgroundExecutor, gameExecutor);
             }
         });
-    }
-
-    private static void registerSilentAdvancementsPack() {
-        if (!RockAndStoneConfig.doSilentAdvancements) {
-            return;
-        }
-
-        FabricLoader.getInstance().getModContainer(RockAndStone.MOD_ID).ifPresentOrElse(modContainer -> {
-            boolean registered = ResourceManagerHelper.registerBuiltinResourcePack(
-                    VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, "silent_advancements"),
-                    modContainer,
-                    ResourcePackActivationType.ALWAYS_ENABLED
-            );
-            if (registered) {
-                RockAndStone.LOGGER.info(
-                        "Silent advancements are enabled; registering the built-in silent advancements datapack.");
-            } else {
-                RockAndStone.LOGGER.error(
-                        "Silent advancements are enabled, but the built-in datapack could not be registered.");
-            }
-        }, () -> RockAndStone.LOGGER.error(
-                "Silent advancements are enabled, but the {} mod container could not be found.",
-                RockAndStone.MOD_ID));
     }
 }

@@ -58,12 +58,12 @@ processResources {
 	inputs.properties 'version': modVersion, 'minecraft_version': minecraftVersion,
 			'neoforge_version': neoforgeVersion, 'data_pack_format': dataPackFormat
 
-	from(rootProject.file('templates/silentAdvancementsForHandbook')) {
-		into('datapacks/silent_advancements')
-	}
-
 	filesMatching('META-INF/neoforge.mods.toml') {
 		expand 'version': modVersion, 'minecraft_version': minecraftVersion, 'neoforge_version': neoforgeVersion
+	}
+
+	filesMatching('data/rockandstone/advancements/**/*.json') {
+		path = path.replace('/advancements/', '/advancement/')
 	}
 
 	filesMatching('**/pack.mcmeta') {

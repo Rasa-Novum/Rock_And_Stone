@@ -14,5 +14,4 @@ public class RockAndStoneConfig extends MidnightConfig {
     //?}
     @Entry(min = 0.0, max = 1.0, isSlider = true)
     public static double surfaceSampleFrequency = 0.05;
-    @Entry public static boolean doSilentAdvancements = false;
 }
