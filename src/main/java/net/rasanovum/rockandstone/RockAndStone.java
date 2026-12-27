@@ -7,9 +7,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseRouter;
 import net.minecraft.world.level.levelgen.placement.PlacementModifierType;
+import net.rasanovum.rockandstone.item.CoreItems;
 import net.rasanovum.rockandstone.util.AdvancementTrigger;
 import net.rasanovum.rockandstone.util.DynamicOreRequirements;
 import net.rasanovum.rockandstone.util.OreScanner;
@@ -31,6 +34,14 @@ public final class RockAndStone {
                     "noise_filter",
                     NoiseFilterPlacementModifier::createType
             );
+    public static final RegistryHandle<CoreItems.Drill> CORE_DRILL =
+            REGISTRAR.item("core_drill", CoreItems.Drill::new, new Item.Properties().stacksTo(1));
+    public static final RegistryHandle<CoreItems.Sample> CORE_SAMPLE =
+            REGISTRAR.item("core_sample", CoreItems.Sample::new, new Item.Properties().stacksTo(1));
+
+    static {
+        REGISTRAR.creativeTab(CreativeModeTabs.TOOLS_AND_UTILITIES).add(CORE_DRILL);
+    }
 
     public static AdvancementTrigger HOTSPOT_TRIGGER;
 

@@ -21,6 +21,9 @@
 	"entrypoints": {
 		"main": [
 			"net.rasanovum.rockandstone.loaders.fabric.FabricMain"
+		],
+		"client": [
+			"net.rasanovum.rockandstone.loaders.fabric.FabricClient"
 		]
 	},
 	"depends": {

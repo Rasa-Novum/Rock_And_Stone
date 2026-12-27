@@ -3,6 +3,7 @@ package net.rasanovum.rockandstone.loaders.neoforge;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
@@ -18,6 +19,9 @@ public final class NeoForgeMain {
     public NeoForgeMain(IEventBus modEventBus) {
         RockAndStone.REGISTRAR.register(RegistrationContext.create(modEventBus));
         RockAndStone.initialize();
+        if (FMLEnvironment.dist.isClient()) {
+            NeoForgeClientSetup.register(modEventBus);
+        }
 
         modEventBus.addListener(NeoForgeMain::register);
         NeoForge.EVENT_BUS.addListener(NeoForgeMain::addReloadListener);

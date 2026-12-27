@@ -26,6 +26,7 @@ public final class OreColorExtractor {
 
     private final @Nullable ResourceManager resourceManager;
     private final Map<Block, Integer> colorCache = new HashMap<>();
+    private final Map<Block, Integer> blockColorCache = new HashMap<>();
 
     public OreColorExtractor(@Nullable ResourceManager resourceManager) {
         this.resourceManager = resourceManager;
@@ -33,6 +34,14 @@ public final class OreColorExtractor {
 
     public int extractColor(Block block, String keyHint) {
         return colorCache.computeIfAbsent(block, b -> computeColor(b, keyHint));
+    }
+
+    public int extractBlockColor(Block block) {
+        return blockColorCache.computeIfAbsent(block, b -> {
+            Integer c = resourceManager != null ? sampleTexture(resolveBlockTexture(b, BuiltInRegistries.BLOCK.getKey(b)), false, false) : null;
+            int mc = b.defaultMapColor().col;
+            return c != null ? liftMinLuma(c) : (mc != 0 ? liftMinLuma(0xFF000000 | mc) : 0xFF8A8A8A);
+        });
     }
 
     private int computeColor(Block block, String keyHint) {

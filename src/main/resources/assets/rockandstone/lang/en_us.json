@@ -17,5 +17,16 @@
   "rockandstone.midnightconfig.surfaceSampleFrequency": "Surface Samples frequency",
   "rockandstone.midnightconfig.surfaceSampleFrequency.tooltip": "Chance to place one representative sample in a matching Overworld chunk. 0 disables samples; 1 always attempts placement. Requires ore replacement and Surface Samples.",
   "screen.rockandstone.open_preview": "Preview Ores",
-  "screen.rockandstone.preview_title": "Ore Distribution Preview"
+  "screen.rockandstone.preview_title": "Ore Distribution Preview",
+  "item.rockandstone.core_drill": "Core Drill",
+  "item.rockandstone.core_sample": "Core Sample",
+  "tooltip.rockandstone.core_drill.use": "Right-click to sample ores in this chunk",
+  "tooltip.rockandstone.core_sample.chunk": "Chunk: [%s, %s]",
+  "tooltip.rockandstone.core_sample.here": "Current chunk",
+  "tooltip.rockandstone.core_sample.biome": "Biome: %s",
+  "tooltip.rockandstone.core_sample.inspect": "Press [F] for sample data",
+  "tooltip.rockandstone.core_sample.empty": "Unrecorded core sample",
+  "screen.rockandstone.core_sample_title": "Core Sample",
+  "screen.rockandstone.sample_findings": "Sample Findings",
+  "screen.rockandstone.ore_abundance": "Ore abundance"
 }

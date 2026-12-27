@@ -775,11 +775,8 @@ public final class OrePreviewScreen extends CompatScreen {
 
             String label = formatBiomeDropdownLabel(overworldBiomes.get(i));
             int maxTextW = Math.max(20, rowW - 8);
-            if (this.font.width(label) > maxTextW) {
-                label = this.font.plainSubstrByWidth(label, maxTextW - 5) + "..";
-            }
             int textColor = selected ? 0xFFFFFFFF : (hovered ? theme.textPrimary : theme.textSecondary);
-            GuiCompat.drawString(graphics, this.font, label, rowX + 4, ry + 4, textColor, false);
+            ChunkViewportRenderer.drawScrollingText(graphics, this.font, label, rowX + 4, ry + 4, maxTextW, textColor);
         }
 
         GuiCompat.disableScissor(graphics);
@@ -814,10 +811,7 @@ public final class OrePreviewScreen extends CompatScreen {
 
             String title = filter.displayName() + (filter.isDirty() ? "*" : "");
             int maxTitleW = Math.max(40, rowW - 88);
-            if (this.font.width(title) > maxTitleW) {
-                title = this.font.plainSubstrByWidth(title, maxTitleW - 6) + "...";
-            }
-            GuiCompat.drawString(graphics, this.font, title, rowX + 30, curY + 7, theme.textPrimary, false);
+            ChunkViewportRenderer.drawScrollingText(graphics, this.font, title, rowX + 30, curY + 7, maxTitleW, theme.textPrimary);
 
             ChunkOreSample.OreStats st = currentSample != null ? currentSample.stats().get(filter.featurePath()) : null;
             String badge;

@@ -1,6 +1,7 @@
 package net.rasanovum.rockandstone.client.preview.ui;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -188,7 +189,8 @@ public final class ChunkViewportRenderer {
                 canvasX, contentY, canvasW, contentH,
                 mouseX, mouseY,
                 displaySample, filters, highlightedFilterIndex,
-                sample != null && sample.syntheticClimate() && !loading
+                sample != null && sample.syntheticClimate() && !loading,
+                false
         );
 
         renderGoldRain(graphics, canvasX, contentY, canvasW, contentH);
@@ -197,6 +199,14 @@ public final class ChunkViewportRenderer {
 
         List<Component> barTooltip = renderBottomBarFrame(graphics, font, theme, x, barY, width, barH, mouseX, mouseY, displaySample);
         return barTooltip != null ? barTooltip : tooltip;
+    }
+
+    public @Nullable List<Component> renderBookCutaway(GuiGraphics g, Font f, OrePreviewTheme t, int x, int y, int w, int h,
+                                                       int mx, int my, ChunkOreSample s, List<EditableOreFilter> flt, int hi) {
+        GuiCompat.enableScissor(g, x, y, x + w, y + h);
+        List<Component> tip = renderCutaway3D(g, f, t, x, y, w, h, mx, my, s, flt, hi, false, true);
+        GuiCompat.disableScissor(g);
+        return tip;
     }
 
     private @Nullable List<Component> renderBottomBarFrame(
@@ -314,36 +324,12 @@ public final class ChunkViewportRenderer {
                 int rowH = 14;
                 if (curY + rowH > maxY) break;
 
-                int rx0 = x + 3;
-                int rx1 = x + width - 3;
+                int rx0 = x + 3, rx1 = x + width - 3;
                 boolean hovered = mouseX >= rx0 && mouseX < rx1 && mouseY >= curY && mouseY < curY + rowH;
-                if (hovered) {
-                    GuiCompat.fill(graphics, rx0, curY, rx1, curY + rowH, theme.subPanelHover);
-                }
-
-                int swatchColor = row.anyVisible ? row.colorArgb : dimColor(row.colorArgb, 0.3f);
-                GuiCompat.fill(graphics, x + INNER_PAD, curY + 3, x + INNER_PAD + 7, curY + 10, swatchColor);
-                GuiCompat.renderOutline(graphics, x + INNER_PAD, curY + 3, 7, 7, row.anyVisible ? 0xAA000000 : theme.buttonDisabledBorder);
-
-                String countText = String.valueOf(row.count);
-                int countW = font.width(countText);
-                int nameX = x + INNER_PAD + 11;
-                int maxNameW = Math.max(20, width - countW - INNER_PAD * 2 - 14);
-                String name = row.name;
-                if (font.width(name) > maxNameW) {
-                    name = font.plainSubstrByWidth(name, maxNameW - 5) + "..";
-                }
-                int textColor = !row.anyVisible ? theme.textDisabled : (row.highlighted ? 0xFFFFFFFF : theme.textSecondary);
-                int countColor = row.anyVisible ? theme.statusSpawns : theme.textDisabled;
-
-                GuiCompat.drawString(graphics, font, name, nameX, curY + 3, textColor, false);
-                GuiCompat.drawString(graphics, font, countText, x + width - countW - INNER_PAD, curY + 3, countColor, false);
-
-                if (!row.anyVisible) {
-                    int strikeW = Math.min(font.width(name), maxNameW);
-                    GuiCompat.hLine(graphics, nameX, nameX + strikeW, curY + 7, theme.textDisabled);
-                }
-
+                int tc = !row.anyVisible ? theme.textDisabled : (row.highlighted ? 0xFFFFFFFF : theme.textSecondary);
+                drawOreRow(graphics, font, rx0, curY, rx1 - rx0, rowH, INNER_PAD - 3, row.colorArgb, row.anyVisible, hovered,
+                        theme.subPanelHover, 0xAA000000, theme.buttonDisabledBorder, row.name, row.count, tc,
+                        row.anyVisible ? theme.statusSpawns : theme.textDisabled, theme.textDisabled);
                 oreHitboxes.add(new OreToggleHitbox(rx0, curY, rx1, curY + rowH, row.filterIndices));
                 curY += rowH + 1;
             }
@@ -391,7 +377,8 @@ public final class ChunkViewportRenderer {
             @Nullable ChunkOreSample sample,
             List<EditableOreFilter> filters,
             int highlightedFilterIndex,
-            boolean biomeNotFound
+            boolean biomeNotFound,
+            boolean bookStyle
     ) {
         int seaLevel = sample != null ? sample.seaLevel() : 63;
         int viewMinY = sample != null ? sample.minY() : -64;
@@ -419,9 +406,11 @@ public final class ChunkViewportRenderer {
 
         float ySquash = 0.34f;
         float worldSpanH = spanY * ySquash + 14.0f;
-        float scale = Math.min(width / 26.0f, (height - 20.0f) / worldSpanH) * zoom;
+        float widthDivisor = bookStyle ? 34.0f : 26.0f;
+        float heightPad = bookStyle ? 10.0f : 20.0f;
+        float scale = Math.min(width / widthDivisor, (height - heightPad) / worldSpanH) * zoom;
         this.lastScale = scale;
-        float cx = x + width * 0.5f;
+        float cx = x + width * (bookStyle ? 0.34f : 0.5f);
         float cy = y + height * 0.52f;
 
         float camX = sinY * cosP;
@@ -455,12 +444,15 @@ public final class ChunkViewportRenderer {
 
         flushWireframePixels(graphics, frontWireframe);
 
-        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, theme.markerMinY);
+        if (bookStyle) {
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMaxY, cosY, sinY, cosP, sinP, "Y " + viewMaxY, theme.markerMinY, true);
+        }
+        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, (bookStyle ? "Y " : "Y = ") + viewMinY, theme.markerMinY, bookStyle);
         if (0 > viewMinY && 0 < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y = 0", theme.markerY0);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, bookStyle ? "Y 0" : "Y = 0", theme.markerY0, bookStyle);
         }
         if (seaLevel > viewMinY && seaLevel < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, seaLevel, cosY, sinY, cosP, sinP, "Sea = " + seaLevel, theme.markerSea);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, seaLevel, cosY, sinY, cosP, sinP, (bookStyle ? "Sea " : "Sea = ") + seaLevel, theme.markerSea, bookStyle);
         }
         if (biomeNotFound) {
             GuiCompat.drawCenteredString(graphics, font, "Biome not found nearby (click Regenerate)", x + width / 2, y + height / 2 - 4, theme.textMuted);
@@ -723,7 +715,7 @@ public final class ChunkViewportRenderer {
     private void drawYMarkerLabel(
             GuiGraphics graphics, Font font, float cx, float cy, float scale, float ySquash,
             float midY, int wy, float cosY, float sinY, float cosP, float sinP,
-            String text, int color
+            String text, int color, boolean tickLine
     ) {
         float[][] corners = {{-8, -8}, {8, -8}, {8, 8}, {-8, 8}};
         int bestX = Integer.MIN_VALUE;
@@ -735,7 +727,12 @@ public final class ChunkViewportRenderer {
                 bestY = p[1];
             }
         }
-        GuiCompat.drawString(graphics, font, text, bestX + 4, bestY - 4, color, false);
+        if (tickLine) {
+            GuiCompat.fill(graphics, bestX + 3, bestY, bestX + 8, bestY + 1, color);
+            GuiCompat.drawString(graphics, font, text, bestX + 10, bestY - 4, color, false);
+        } else {
+            GuiCompat.drawString(graphics, font, text, bestX + 4, bestY - 4, color, false);
+        }
     }
 
     private static int[] project(
@@ -748,6 +745,31 @@ public final class ChunkViewportRenderer {
         float z1 = rx * sinY + rz * cosY;
         float y2 = ry * cosP - z1 * sinP;
         return new int[]{Math.round(cx + x1 * scale), Math.round(cy - y2 * scale)};
+    }
+
+    static void drawOreRow(GuiGraphics g, Font f, int x, int y, int w, int h, int pad, int color, boolean vis, boolean hov,
+                           int hovBg, int border, int dimBorder, String name, int count, int textCol, int countCol, int strikeCol) {
+        if (hov) GuiCompat.fill(g, x, y, x + w, y + h, hovBg);
+        int ty = y + (h - 8) / 2;
+        GuiCompat.fill(g, x + pad, ty, x + pad + 7, ty + 7, vis ? color : dimColor(color, 0.35f));
+        GuiCompat.renderOutline(g, x + pad, ty, 7, 7, vis ? border : dimBorder);
+        String cs = String.valueOf(count);
+        int cw = f.width(cs), nx = x + pad + 11, mw = Math.max(20, w - pad * 2 - cw - 15);
+        drawScrollingText(g, f, name, nx, ty, mw, textCol);
+        GuiCompat.drawString(g, f, cs, x + w - cw - pad - 1, ty, countCol, false);
+        if (!vis) GuiCompat.hLine(g, nx, nx + Math.min(f.width(name), mw), ty + 4, strikeCol);
+    }
+
+    static void drawScrollingText(GuiGraphics g, Font f, String text, int x, int y, int maxW, int color) {
+        int w = f.width(text);
+        if (w <= maxW || maxW <= 0) { GuiCompat.drawString(g, f, text, x, y, color, false); return; }
+        int ov = w - maxW;
+        double mv = Math.max(0.8, ov / 22.0), half = 1.0 + mv, ph = (Util.getMillis() / 1000.0) % (half * 2.0);
+        double t = ph < 1.0 ? 0.0 : ph < half ? 0.5 - 0.5 * Math.cos(Math.PI * (ph - 1.0) / mv)
+                : ph < half + 1.0 ? 1.0 : 0.5 + 0.5 * Math.cos(Math.PI * (ph - half - 1.0) / mv);
+        GuiCompat.enableScissor(g, x, y - 1, x + maxW, y + 10);
+        GuiCompat.drawString(g, f, text, x - (int) Math.round(ov * t), y, color, false);
+        GuiCompat.disableScissor(g);
     }
 
     static int dimColor(int argb, float factor) {

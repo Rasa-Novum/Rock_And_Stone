@@ -143,6 +143,13 @@ public final class OrePreviewTheme {
         return new OrePreviewTheme(new JsonObject());
     }
 
+    public static OrePreviewTheme parchmentBook() {
+        return new OrePreviewTheme(JsonParser.parseString(
+                "{\"wireframeFront\":\"#C86B5847\",\"wireframeBack\":\"#558B7865\",\"wireframeY0Front\":\"#D85A4837\",\"wireframeY0Back\":\"#667D6B5A\","
+                        + "\"wireframeSeaFront\":\"#C84B6B82\",\"wireframeSeaBack\":\"#556A879C\",\"markerMinY\":\"#FF3E3228\",\"markerY0\":\"#FF3E3228\","
+                        + "\"markerSea\":\"#FF3E3228\",\"scrollbarTrack\":\"#336B5847\",\"scrollbarThumb\":\"#AA6B503B\"}").getAsJsonObject());
+    }
+
     private static int color(JsonObject json, String key, int fallback) {
         if (!json.has(key) || !json.get(key).isJsonPrimitive()) {
             return fallback;
