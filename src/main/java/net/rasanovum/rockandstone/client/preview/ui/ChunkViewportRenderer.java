@@ -134,7 +134,7 @@ public final class ChunkViewportRenderer {
                     y + (height - barH) / 2 - 4,
                     0xFFB8C2D8
             );
-            renderBottomBarFrame(graphics, font, x, barY, width, barH, null);
+            renderBottomBarFrame(graphics, font, x, barY, width, barH, mouseX, mouseY, null);
             return null;
         }
 
@@ -162,30 +162,68 @@ public final class ChunkViewportRenderer {
 
         GuiCompat.disableScissor(graphics);
 
-        renderBottomBarFrame(graphics, font, x, barY, width, barH, sample);
-        return tooltip;
+        List<Component> barTooltip = renderBottomBarFrame(graphics, font, x, barY, width, barH, mouseX, mouseY, sample);
+        return barTooltip != null ? barTooltip : tooltip;
     }
 
-    private void renderBottomBarFrame(
+    private @Nullable List<Component> renderBottomBarFrame(
             GuiGraphics graphics,
             Font font,
             int x, int barY, int width, int barH,
+            int mouseX, int mouseY,
             @Nullable ChunkOreSample sample
     ) {
         GuiCompat.fill(graphics, x + 1, barY, x + width - 1, barY + barH - 1, 0xFF181C24);
         GuiCompat.hLine(graphics, x + 1, x + width - 2, barY, 0xFF2D3444);
 
         if (sample == null) {
-            return;
+            return null;
         }
 
-        String climateText = String.format(
-                Locale.ROOT,
-                "T:%.2f H:%.2f E:%.2f C:%.2f PV:%.2f",
-                sample.temp(), sample.humid(), sample.erosion(), sample.continentalness(), sample.pv()
-        );
+        String[] keys = {"T", "H", "E", "C", "PV"};
+        String[] fullNames = {
+                "Temperature",
+                "Humidity (Vegetation)",
+                "Erosion",
+                "Continentalness",
+                "Peaks & Valleys"
+        };
+        String[] descriptions = {
+                "Cold (low) to hot (high) climate",
+                "Dry deserts (low) to lush jungles (high)",
+                "Jagged mountains (low) to flat plains (high)",
+                "Oceans & coasts (low) to far inland (high)",
+                "Deep valleys (low) to sharp peaks (high)"
+        };
+        double[] vals = {
+                sample.temp(),
+                sample.humid(),
+                sample.erosion(),
+                sample.continentalness(),
+                sample.pv()
+        };
+
         int textY = (barH >= 40) ? (barY + 28) : (barY + (barH - 8) / 2);
-        GuiCompat.drawString(graphics, font, climateText, x + INNER_PAD, textY, 0xFFD5DCEB, false);
+        int curX = x + INNER_PAD;
+        List<Component> hoveredTip = null;
+
+        for (int i = 0; i < keys.length; i++) {
+            String segment = String.format(Locale.ROOT, "%s:%.2f", keys[i], vals[i]);
+            int segW = font.width(segment);
+            boolean hovered = mouseX >= curX - 1 && mouseX <= curX + segW + 1
+                    && mouseY >= textY - 2 && mouseY <= textY + 10;
+            int color = hovered ? 0xFFFFFFFF : 0xFFD5DCEB;
+            GuiCompat.drawString(graphics, font, segment, curX, textY, color, false);
+            if (hovered) {
+                hoveredTip = List.of(
+                        Component.literal(String.format(Locale.ROOT, "%s: %.3f", fullNames[i], vals[i]))
+                                .withStyle(s -> s.withColor(0xA6D4FF)),
+                        Component.literal(descriptions[i]).withStyle(s -> s.withColor(0xB8C2D8))
+                );
+            }
+            curX += segW + 6;
+        }
+        return hoveredTip;
     }
 
     private void renderOreAmountsPanel(
@@ -448,12 +486,12 @@ public final class ChunkViewportRenderer {
         drawWireframePass(graphics, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
 
-        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y=" + viewMinY, 0xFF8C97AB);
+        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, 0xFF8C97AB);
         if (0 > viewMinY && 0 < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y=0", 0xFF8BB8E8);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y = 0", 0xFF8BB8E8);
         }
         if (sample.seaLevel() > viewMinY && sample.seaLevel() < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea " + sample.seaLevel(), 0xFF66A6E0);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea = " + sample.seaLevel(), 0xFF66A6E0);
         }
 
         GuiCompat.drawString(graphics, font, "Drag to Orbit  |  Scroll to Zoom", x + 2, y + 4, 0xAADFE7F5, false);
@@ -462,7 +500,7 @@ public final class ChunkViewportRenderer {
             EditableOreFilter f = filters.get(hovered.oreIndex);
             ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
             List<Component> tip = new ArrayList<>();
-            tip.add(Component.literal(f.displayName() + " (Y=" + hovered.wy + ")")
+            tip.add(Component.literal(f.displayName() + " (Y = " + hovered.wy + ")")
                     .withStyle(s -> s.withColor(f.colorArgb() & 0xFFFFFF)));
             if (st != null) {
                 tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));

@@ -354,9 +354,9 @@ public final class OrePreviewScreen extends CompatScreen {
 
         int btnY = bodyTop + 5;
         int btnGap = 4;
-        int b1W = Math.min(72, (innerW - btnGap * 2) / 3 + 8);
-        int b2W = Math.min(54, (innerW - btnGap * 2) / 3);
-        int b3W = Math.max(40, innerW - b1W - b2W - btnGap * 2);
+        int b1W = Math.min(68, (innerW - btnGap * 2) / 3);
+        int b3W = Math.min(46, (innerW - btnGap * 2) / 4 + 8);
+        int b2W = Math.max(58, innerW - b1W - b3W - btnGap * 2);
 
         expandedToggleFilterBtn = addRenderableWidget(new FlatButton(
                 innerX, btnY, b1W, 16,
@@ -367,13 +367,13 @@ public final class OrePreviewScreen extends CompatScreen {
                     resimulateOresOnly();
                 }));
 
-        boolean isSolo = highlightedFilterIndex == expandedFilterIndex;
+        boolean isHighlighted = highlightedFilterIndex == expandedFilterIndex;
         expandedSoloBtn = addRenderableWidget(new FlatButton(
                 innerX + b1W + btnGap, btnY, b2W, 16,
-                Component.literal(isSolo ? "Solo: ON" : "Solo"),
+                Component.literal(isHighlighted ? "Highlight: ON" : "Highlight"),
                 btn -> {
                     highlightedFilterIndex = (highlightedFilterIndex == expandedFilterIndex) ? -1 : expandedFilterIndex;
-                    btn.setMessage(Component.literal(highlightedFilterIndex == expandedFilterIndex ? "Solo: ON" : "Solo"));
+                    btn.setMessage(Component.literal(highlightedFilterIndex == expandedFilterIndex ? "Highlight: ON" : "Highlight"));
                 }));
 
         expandedResetBtn = addRenderableWidget(new FlatButton(
@@ -697,7 +697,7 @@ public final class OrePreviewScreen extends CompatScreen {
 
         GuiCompat.fill(graphics, rightX, rightY, rightX + rightW, rightY + rightH, 0xFF13161E);
         GuiCompat.renderOutline(graphics, rightX, rightY, rightW, rightH, 0xFF3A4152);
-        renderOreAccordionList(graphics, mouseX, mouseY);
+        List<Component> accordionTooltip = renderOreAccordionList(graphics, mouseX, mouseY);
 
         int footerTop = this.height - FOOTER_H;
         GuiCompat.fill(graphics, 0, footerTop, this.width, this.height, 0xFF161A22);
@@ -718,8 +718,11 @@ public final class OrePreviewScreen extends CompatScreen {
             renderBiomeDropdown(graphics, mouseX, mouseY);
         }
 
-        if (!biomeDropdownOpen && modalMode == ModalMode.NONE && viewportTooltip != null && !viewportTooltip.isEmpty()) {
-            GuiCompat.renderComponentTooltip(graphics, this.font, viewportTooltip, mouseX, mouseY);
+        List<Component> activeTooltip = (viewportTooltip != null && !viewportTooltip.isEmpty())
+                ? viewportTooltip
+                : accordionTooltip;
+        if (!biomeDropdownOpen && modalMode == ModalMode.NONE && activeTooltip != null && !activeTooltip.isEmpty()) {
+            GuiCompat.renderComponentTooltip(graphics, this.font, activeTooltip, mouseX, mouseY);
         }
     }
 
@@ -773,12 +776,13 @@ public final class OrePreviewScreen extends CompatScreen {
         }
     }
 
-    private void renderOreAccordionList(GuiGraphics graphics, int mouseX, int mouseY) {
+    private @Nullable List<Component> renderOreAccordionList(GuiGraphics graphics, int mouseX, int mouseY) {
         GuiCompat.enableScissor(graphics, rightX + 1, listTopY, rightX + rightW - 1, listBottomY);
 
         int curY = listTopY - oreListScroll;
         int rowX = rightX + INNER_PAD;
         int rowW = rightW - INNER_PAD * 2;
+        List<Component> hoveredParamTip = null;
 
         for (int i = 0; i < filters.size(); i++) {
             EditableOreFilter filter = filters.get(i);
@@ -828,6 +832,13 @@ public final class OrePreviewScreen extends CompatScreen {
                 GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_BODY_H, 0xFF39465E);
 
                 String[] labels = {"Temp", "Humid", "Ero", "Cont", "PV"};
+                String[] fullNames = {
+                        "Temperature",
+                        "Humidity (Vegetation)",
+                        "Erosion",
+                        "Continentalness",
+                        "Peaks & Valleys"
+                };
                 double[] chunkVals = currentSample != null
                         ? new double[]{currentSample.temp(), currentSample.humid(), currentSample.erosion(), currentSample.continentalness(), currentSample.pv()}
                         : new double[]{0, 0, 0, 0, 0};
@@ -842,9 +853,19 @@ public final class OrePreviewScreen extends CompatScreen {
                 for (int r = 0; r < 5; r++) {
                     int ry = curY + 27 + r * 19;
                     boolean inRange = !filter.isFilterEnabled() || (chunkVals[r] >= mins[r] && chunkVals[r] <= maxs[r]);
-                    int labelColor = inRange ? 0xFFA6E3B5 : 0xFFE8B878;
+                    boolean labelHovered = modalMode == ModalMode.NONE && !biomeDropdownOpen
+                            && mouseX >= innerX && mouseX < innerX + labelW
+                            && mouseY >= Math.max(ry, listTopY) && mouseY < Math.min(ry + 16, listBottomY);
+                    int labelColor = labelHovered ? 0xFFFFFFFF : (inRange ? 0xFFA6E3B5 : 0xFFE8B878);
                     GuiCompat.drawString(graphics, this.font, labels[r], innerX, ry + 4, labelColor, false);
                     GuiCompat.drawString(graphics, this.font, "..", toX, ry + 4, 0xFF8C97AB, false);
+                    if (labelHovered) {
+                        hoveredParamTip = List.of(
+                                Component.literal(fullNames[r]).withStyle(s -> s.withColor(0xA6D4FF)),
+                                Component.literal(String.format(Locale.ROOT, "Chunk value: %.3f", chunkVals[r]))
+                                        .withStyle(s -> s.withColor(inRange ? 0xA6E3B5 : 0xE8B878))
+                        );
+                    }
                 }
 
                 curY += ACCORDION_BODY_H;
@@ -853,6 +874,7 @@ public final class OrePreviewScreen extends CompatScreen {
         }
 
         GuiCompat.disableScissor(graphics);
+        return hoveredParamTip;
     }
 
     private void renderModalFrame(GuiGraphics graphics) {
