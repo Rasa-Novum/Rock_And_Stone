@@ -14,7 +14,8 @@
 	"license": "RSL-1.0",
 	"icon": "assets/rockandstone/icon.png",
 	"mixins": [
-		"rockandstone.compat.mixins.json"
+		"rockandstone.compat.mixins.json",
+		"rockandstone.client.mixins.json"
 	],
 	"environment": "*",
 	"entrypoints": {

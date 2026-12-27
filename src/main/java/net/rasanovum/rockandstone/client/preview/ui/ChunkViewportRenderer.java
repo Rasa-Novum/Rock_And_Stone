@@ -1,0 +1,657 @@
+package net.rasanovum.rockandstone.client.preview.ui;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.rasanovum.rockandstone.client.preview.model.ChunkOreSample;
+import net.rasanovum.rockandstone.client.preview.model.EditableOreFilter;
+import net.rasanovum.rosetta.client.gui.GuiCompat;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class ChunkViewportRenderer {
+    public static final int INNER_PAD = 6;
+    public static final int GAP = 6;
+
+    private static final float DEFAULT_YAW = 38.0f;
+    private static final float DEFAULT_PITCH = 22.0f;
+    private static final float DEFAULT_ZOOM = 1.0f;
+
+    private float yaw = DEFAULT_YAW;
+    private float pitch = DEFAULT_PITCH;
+    private float zoom = DEFAULT_ZOOM;
+
+    private final List<OreToggleHitbox> oreHitboxes = new ArrayList<>();
+    private int hideAllX0, hideAllY0, hideAllX1, hideAllY1;
+    private int showAllX0, showAllY0, showAllX1, showAllY1;
+    private boolean hasPanelButtons = false;
+
+    public void resetCamera() {
+        this.yaw = DEFAULT_YAW;
+        this.pitch = DEFAULT_PITCH;
+        this.zoom = DEFAULT_ZOOM;
+    }
+
+    public void onDrag(double dragX, double dragY) {
+        yaw = (yaw + (float) dragX * 0.75f) % 360.0f;
+        pitch = Mth.clamp(pitch + (float) dragY * 0.55f, -70.0f, 70.0f);
+    }
+
+    public void onScroll(double delta) {
+        zoom = Mth.clamp(zoom + (float) delta * 0.12f, 0.55f, 2.5f);
+    }
+
+    public static int bottomBarHeight(int viewWidth) {
+        return viewWidth >= 470 ? 26 : 46;
+    }
+
+    public boolean handleClick(double mouseX, double mouseY, List<EditableOreFilter> filters) {
+        if (hasPanelButtons) {
+            if (mouseX >= hideAllX0 && mouseX < hideAllX1 && mouseY >= hideAllY0 && mouseY < hideAllY1) {
+                for (EditableOreFilter f : filters) {
+                    f.setVisible(false);
+                }
+                return true;
+            }
+            if (mouseX >= showAllX0 && mouseX < showAllX1 && mouseY >= showAllY0 && mouseY < showAllY1) {
+                for (EditableOreFilter f : filters) {
+                    f.setVisible(true);
+                }
+                return true;
+            }
+        }
+        for (OreToggleHitbox hit : oreHitboxes) {
+            if (mouseX >= hit.x0 && mouseX < hit.x1 && mouseY >= hit.y0 && mouseY < hit.y1) {
+                boolean anyVisible = false;
+                for (int idx : hit.filterIndices) {
+                    if (idx >= 0 && idx < filters.size() && filters.get(idx).isVisible()) {
+                        anyVisible = true;
+                        break;
+                    }
+                }
+                boolean nextVisible = !anyVisible;
+                for (int idx : hit.filterIndices) {
+                    if (idx >= 0 && idx < filters.size()) {
+                        filters.get(idx).setVisible(nextVisible);
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isOverLeftPanel(double mouseX, double mouseY, int viewX, int viewY, int viewW, int viewH) {
+        int contentW = Math.max(40, viewW - INNER_PAD * 2);
+        int totalsW = (contentW >= 240) ? Math.min(128, Math.max(100, contentW / 4)) : 0;
+        if (totalsW <= 0) return false;
+        int panelX = viewX + INNER_PAD;
+        int panelY = viewY + INNER_PAD;
+        int panelH = Math.max(40, viewH - bottomBarHeight(viewW) - INNER_PAD * 2);
+        return mouseX >= panelX && mouseX < panelX + totalsW && mouseY >= panelY && mouseY < panelY + panelH;
+    }
+
+    public boolean isOverBottomBar(double mouseY, int viewY, int viewW, int viewH) {
+        int barTop = viewY + viewH - bottomBarHeight(viewW);
+        return mouseY >= barTop && mouseY < viewY + viewH;
+    }
+
+    public @Nullable List<Component> render(
+            GuiGraphics graphics,
+            Font font,
+            int x, int y, int width, int height,
+            int mouseX, int mouseY,
+            @Nullable ChunkOreSample sample,
+            List<EditableOreFilter> filters,
+            int highlightedFilterIndex,
+            boolean loading
+    ) {
+        GuiCompat.fill(graphics, x, y, x + width, y + height, 0xFF111318);
+        GuiCompat.renderOutline(graphics, x, y, width, height, 0xFF3A4152);
+
+        oreHitboxes.clear();
+        hasPanelButtons = false;
+
+        int barH = bottomBarHeight(width);
+        int barY = y + height - barH;
+
+        if (loading || sample == null) {
+            GuiCompat.drawCenteredString(
+                    graphics,
+                    font,
+                    loading ? "Sampling representative biome chunk..." : "Select a biome to preview ores",
+                    x + width / 2,
+                    y + (height - barH) / 2 - 4,
+                    0xFFB8C2D8
+            );
+            renderBottomBarFrame(graphics, font, x, barY, width, barH, null);
+            return null;
+        }
+
+        int contentH = Math.max(40, height - barH - INNER_PAD * 2);
+        int contentX = x + INNER_PAD;
+        int contentY = y + INNER_PAD;
+        int contentW = Math.max(40, width - INNER_PAD * 2);
+
+        int totalsW = (contentW >= 240) ? Math.min(128, Math.max(100, contentW / 4)) : 0;
+        int canvasX = contentX + (totalsW > 0 ? totalsW + GAP : 0);
+        int canvasW = Math.max(80, contentW - (totalsW > 0 ? totalsW + GAP : 0));
+
+        GuiCompat.enableScissor(graphics, x + 1, y + 1, x + width - 1, barY);
+
+        if (totalsW > 0) {
+            renderOreAmountsPanel(graphics, font, contentX, contentY, totalsW, contentH, mouseX, mouseY, sample, filters, highlightedFilterIndex);
+        }
+
+        List<Component> tooltip = renderCutaway3D(
+                graphics, font,
+                canvasX, contentY, canvasW, contentH,
+                mouseX, mouseY,
+                sample, filters, highlightedFilterIndex
+        );
+
+        GuiCompat.disableScissor(graphics);
+
+        renderBottomBarFrame(graphics, font, x, barY, width, barH, sample);
+        return tooltip;
+    }
+
+    private void renderBottomBarFrame(
+            GuiGraphics graphics,
+            Font font,
+            int x, int barY, int width, int barH,
+            @Nullable ChunkOreSample sample
+    ) {
+        GuiCompat.fill(graphics, x + 1, barY, x + width - 1, barY + barH - 1, 0xFF181C24);
+        GuiCompat.hLine(graphics, x + 1, x + width - 2, barY, 0xFF2D3444);
+
+        if (sample == null) {
+            return;
+        }
+
+        String climateText = String.format(
+                Locale.ROOT,
+                "T:%.2f H:%.2f E:%.2f C:%.2f PV:%.2f",
+                sample.temp(), sample.humid(), sample.erosion(), sample.continentalness(), sample.pv()
+        );
+        int textY = (barH >= 40) ? (barY + 28) : (barY + (barH - 8) / 2);
+        GuiCompat.drawString(graphics, font, climateText, x + INNER_PAD, textY, 0xFFD5DCEB, false);
+    }
+
+    private void renderOreAmountsPanel(
+            GuiGraphics graphics,
+            Font font,
+            int x, int y, int width, int height,
+            int mouseX, int mouseY,
+            ChunkOreSample sample,
+            List<EditableOreFilter> filters,
+            int highlightedFilterIndex
+    ) {
+        GuiCompat.fill(graphics, x, y, x + width, y + height, 0xFF151922);
+        GuiCompat.renderOutline(graphics, x, y, width, height, 0xFF2B3242);
+        GuiCompat.drawString(graphics, font, "Ore Amounts", x + INNER_PAD, y + 5, 0xFFDCE4F2, false);
+        GuiCompat.hLine(graphics, x + 4, x + width - 5, y + 17, 0xFF2B3242);
+
+        Map<String, OreTotalGroup> grouped = new LinkedHashMap<>();
+
+        for (int i = 0; i < filters.size(); i++) {
+            EditableOreFilter f = filters.get(i);
+            ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
+            if (st == null || st.blockCount() <= 0) continue;
+
+            String blockName = f.representativeBlock().getName().getString();
+            if (blockName.endsWith(" Ore")) {
+                blockName = blockName.substring(0, blockName.length() - 4);
+            }
+            OreTotalGroup group = grouped.get(blockName);
+            if (group == null) {
+                group = new OreTotalGroup(blockName, f.colorArgb());
+                grouped.put(blockName, group);
+            }
+            group.count += st.blockCount();
+            group.filterIndices.add(i);
+            if (f.isVisible()) group.anyVisible = true;
+            if (i == highlightedFilterIndex) group.highlighted = true;
+        }
+
+        List<OreTotalGroup> rows = new ArrayList<>(grouped.values());
+        rows.sort(Comparator.comparingInt((OreTotalGroup g) -> g.count).reversed());
+
+        int btnAreaH = 26;
+        int curY = y + 21;
+        int maxY = y + height - btnAreaH - 2;
+
+        if (rows.isEmpty()) {
+            GuiCompat.drawString(graphics, font, "No ores", x + INNER_PAD, curY + 2, 0xFF8C97AB, false);
+        } else {
+            for (OreTotalGroup row : rows) {
+                int rowH = 14;
+                if (curY + rowH > maxY) break;
+
+                int rx0 = x + 3;
+                int rx1 = x + width - 3;
+                boolean hovered = mouseX >= rx0 && mouseX < rx1 && mouseY >= curY && mouseY < curY + rowH;
+                if (hovered) {
+                    GuiCompat.fill(graphics, rx0, curY, rx1, curY + rowH, 0xFF222938);
+                }
+
+                int swatchColor = row.anyVisible ? row.colorArgb : dimColor(row.colorArgb, 0.3f);
+                GuiCompat.fill(graphics, x + INNER_PAD, curY + 3, x + INNER_PAD + 7, curY + 10, swatchColor);
+                GuiCompat.renderOutline(graphics, x + INNER_PAD, curY + 3, 7, 7, row.anyVisible ? 0xAA000000 : 0xFF4A5264);
+
+                String countText = String.valueOf(row.count);
+                int countW = font.width(countText);
+                int nameX = x + INNER_PAD + 11;
+                int maxNameW = Math.max(20, width - countW - INNER_PAD * 2 - 14);
+                String name = row.name;
+                if (font.width(name) > maxNameW) {
+                    name = font.plainSubstrByWidth(name, maxNameW - 5) + "..";
+                }
+                int textColor = !row.anyVisible ? 0xFF666F82 : (row.highlighted ? 0xFFFFFFFF : 0xFFD0D8E8);
+                int countColor = row.anyVisible ? 0xFFA6E3B5 : 0xFF5A6375;
+
+                GuiCompat.drawString(graphics, font, name, nameX, curY + 3, textColor, false);
+                GuiCompat.drawString(graphics, font, countText, x + width - countW - INNER_PAD, curY + 3, countColor, false);
+
+                if (!row.anyVisible) {
+                    int strikeW = Math.min(font.width(name), maxNameW);
+                    GuiCompat.hLine(graphics, nameX, nameX + strikeW, curY + 7, 0xAA666F82);
+                }
+
+                oreHitboxes.add(new OreToggleHitbox(rx0, curY, rx1, curY + rowH, row.filterIndices));
+                curY += rowH + 1;
+            }
+        }
+
+        int btnY = y + height - btnAreaH + 5;
+        int btnH = 16;
+        GuiCompat.hLine(graphics, x + 4, x + width - 5, btnY - 4, 0xFF2B3242);
+
+        int halfW = (width - INNER_PAD * 2 - 4) / 2;
+        hideAllX0 = x + INNER_PAD;
+        hideAllY0 = btnY;
+        hideAllX1 = hideAllX0 + halfW;
+        hideAllY1 = btnY + btnH;
+
+        showAllX0 = hideAllX1 + 4;
+        showAllY0 = btnY;
+        showAllX1 = x + width - INNER_PAD;
+        showAllY1 = btnY + btnH;
+        hasPanelButtons = true;
+
+        drawMiniButton(graphics, font, hideAllX0, hideAllY0, hideAllX1, hideAllY1, "Hide All", mouseX, mouseY);
+        drawMiniButton(graphics, font, showAllX0, showAllY0, showAllX1, showAllY1, "Show All", mouseX, mouseY);
+    }
+
+    private static void drawMiniButton(
+            GuiGraphics graphics, Font font,
+            int x0, int y0, int x1, int y1,
+            String label, int mouseX, int mouseY
+    ) {
+        boolean hovered = mouseX >= x0 && mouseX < x1 && mouseY >= y0 && mouseY < y1;
+        GuiCompat.fill(graphics, x0, y0, x1, y1, hovered ? 0xFF2B3548 : 0xFF1E2432);
+        GuiCompat.renderOutline(graphics, x0, y0, x1 - x0, y1 - y0, hovered ? 0xFF6B85B8 : 0xFF3A4459);
+        int textX = x0 + ((x1 - x0) - font.width(label)) / 2;
+        int textY = y0 + ((y1 - y0) - 8) / 2;
+        GuiCompat.drawString(graphics, font, label, textX, textY, hovered ? 0xFFFFFFFF : 0xFFD8E0EE, false);
+    }
+
+    private @Nullable List<Component> renderCutaway3D(
+            GuiGraphics graphics,
+            Font font,
+            int x, int y, int width, int height,
+            int mouseX, int mouseY,
+            ChunkOreSample sample,
+            List<EditableOreFilter> filters,
+            int highlightedFilterIndex
+    ) {
+        int maxSurface = sample.seaLevel() + 8;
+        for (int lz = 0; lz < 16; lz++) {
+            for (int lx = 0; lx < 16; lx++) {
+                maxSurface = Math.max(maxSurface, sample.surfaceHeightAt(lx, lz));
+            }
+        }
+        int viewMinY = sample.minY();
+        int viewMaxY = Math.min(sample.maxY(), Math.max(96, maxSurface + 4));
+        float midY = (viewMinY + viewMaxY) * 0.5f;
+        float spanY = Math.max(16.0f, viewMaxY - viewMinY);
+
+        float radYaw = (float) Math.toRadians(yaw);
+        float radPitch = (float) Math.toRadians(pitch);
+        float cosY = Mth.cos(radYaw);
+        float sinY = Mth.sin(radYaw);
+        float cosP = Mth.cos(radPitch);
+        float sinP = Mth.sin(radPitch);
+
+        float ySquash = 0.34f;
+        float worldSpanH = spanY * ySquash + 14.0f;
+        float scale = Math.min(width / 26.0f, (height - 20.0f) / worldSpanH) * zoom;
+        float cx = x + width * 0.5f;
+        float cy = y + height * 0.52f;
+
+        float camX = sinY * cosP;
+        float camY = sinP;
+        float camZ = cosY * cosP;
+
+        boolean showPosX = camX >= 0.0f;
+        boolean showPosY = camY >= 0.0f;
+        boolean showPosZ = camZ >= 0.0f;
+
+        drawWireframePass(graphics, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+                cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, false);
+
+        List<GridCube> cubes = new ArrayList<>(512);
+        for (int ly = 0; ly < sample.height(); ly++) {
+            int wy = sample.minY() + ly;
+            if (wy < viewMinY || wy >= viewMaxY) continue;
+            float ry = (wy + 0.5f - midY) * ySquash;
+
+            for (int lz = 0; lz < 16; lz++) {
+                float rz = (lz + 0.5f) - 8.0f;
+                for (int lx = 0; lx < 16; lx++) {
+                    int ore = sample.oreIndexAt(lx, wy, lz);
+                    if (ore < 0 || ore >= filters.size() || !filters.get(ore).isVisible()) continue;
+
+                    float rx = (lx + 0.5f) - 8.0f;
+                    float z1 = rx * sinY + rz * cosY;
+                    float depth = ry * sinP + z1 * cosP;
+                    cubes.add(new GridCube(lx, wy, lz, depth, ore));
+                }
+            }
+        }
+
+        cubes.sort(Comparator.comparingDouble(GridCube::depth));
+
+        VertexConsumer consumer = graphics.bufferSource().getBuffer(RenderType.gui());
+        Matrix4f pose = graphics.pose().last().pose();
+
+        GridCube hovered = null;
+        float[] px = new float[8];
+        float[] py = new float[8];
+
+        for (GridCube c : cubes) {
+            int baseColor = filters.get(c.oreIndex).colorArgb();
+            if (highlightedFilterIndex >= 0 && c.oreIndex != highlightedFilterIndex) {
+                baseColor = dimColor(baseColor, 0.25f);
+            }
+
+            float x0 = c.lx - 8.0f;
+            float x1 = x0 + 1.0f;
+            float y0 = (c.wy - midY) * ySquash;
+            float y1 = (c.wy + 1.0f - midY) * ySquash;
+            float z0 = c.lz - 8.0f;
+            float z1 = z0 + 1.0f;
+
+            projectCorner(px, py, 0, x0, y0, z0, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 1, x1, y0, z0, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 2, x1, y0, z1, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 3, x0, y0, z1, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 4, x0, y1, z0, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 5, x1, y1, z0, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 6, x1, y1, z1, cx, cy, scale, cosY, sinY, cosP, sinP);
+            projectCorner(px, py, 7, x0, y1, z1, cx, cy, scale, cosY, sinY, cosP, sinP);
+
+            if (showPosY) {
+                if (!hasSameVisibleOre(sample, filters, c.lx, c.wy + 1, c.lz, c.oreIndex)) {
+                    emitQuad(consumer, pose, px[4], py[4], px[5], py[5], px[6], py[6], px[7], py[7], brightenColor(baseColor, 1.12f));
+                }
+            } else {
+                if (!hasSameVisibleOre(sample, filters, c.lx, c.wy - 1, c.lz, c.oreIndex)) {
+                    emitQuad(consumer, pose, px[0], py[0], px[3], py[3], px[2], py[2], px[1], py[1], dimColor(baseColor, 0.55f));
+                }
+            }
+
+            if (showPosX) {
+                if (!hasSameVisibleOre(sample, filters, c.lx + 1, c.wy, c.lz, c.oreIndex)) {
+                    emitQuad(consumer, pose, px[1], py[1], px[2], py[2], px[6], py[6], px[5], py[5], dimColor(baseColor, 0.82f));
+                }
+            } else {
+                if (!hasSameVisibleOre(sample, filters, c.lx - 1, c.wy, c.lz, c.oreIndex)) {
+                    emitQuad(consumer, pose, px[0], py[0], px[4], py[4], px[7], py[7], px[3], py[3], dimColor(baseColor, 0.82f));
+                }
+            }
+
+            if (showPosZ) {
+                if (!hasSameVisibleOre(sample, filters, c.lx, c.wy, c.lz + 1, c.oreIndex)) {
+                    emitQuad(consumer, pose, px[3], py[3], px[7], py[7], px[6], py[6], px[2], py[2], dimColor(baseColor, 0.68f));
+                }
+            } else {
+                if (!hasSameVisibleOre(sample, filters, c.lx, c.wy, c.lz - 1, c.oreIndex)) {
+                    emitQuad(consumer, pose, px[0], py[0], px[1], py[1], px[5], py[5], px[4], py[4], dimColor(baseColor, 0.68f));
+                }
+            }
+
+            float minSx = px[0], maxSx = px[0], minSy = py[0], maxSy = py[0];
+            for (int k = 1; k < 8; k++) {
+                if (px[k] < minSx) minSx = px[k];
+                if (px[k] > maxSx) maxSx = px[k];
+                if (py[k] < minSy) minSy = py[k];
+                if (py[k] > maxSy) maxSy = py[k];
+            }
+            if (mouseX >= minSx && mouseX <= maxSx && mouseY >= minSy && mouseY <= maxSy) {
+                hovered = c;
+            }
+        }
+
+        GuiCompat.flush(graphics);
+
+        drawWireframePass(graphics, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+                cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
+
+        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y=" + viewMinY, 0xFF8C97AB);
+        if (0 > viewMinY && 0 < viewMaxY) {
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y=0", 0xFF8BB8E8);
+        }
+        if (sample.seaLevel() > viewMinY && sample.seaLevel() < viewMaxY) {
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea " + sample.seaLevel(), 0xFF66A6E0);
+        }
+
+        GuiCompat.drawString(graphics, font, "Drag to Orbit  |  Scroll to Zoom", x + 2, y + 4, 0xAADFE7F5, false);
+
+        if (hovered != null) {
+            EditableOreFilter f = filters.get(hovered.oreIndex);
+            ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
+            List<Component> tip = new ArrayList<>();
+            tip.add(Component.literal(f.displayName() + " (Y=" + hovered.wy + ")")
+                    .withStyle(s -> s.withColor(f.colorArgb() & 0xFFFFFF)));
+            if (st != null) {
+                tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));
+                if (st.blockCount() > 0) {
+                    tip.add(Component.literal("Y Range: " + st.minFoundY() + ".." + st.maxFoundY() + " (Peak Y=" + st.peakY() + ")"));
+                }
+            }
+            return tip;
+        }
+        return null;
+    }
+
+    private void drawWireframePass(
+            GuiGraphics graphics, float cx, float cy, float scale, float ySquash,
+            float midY, int minY, int maxY, int seaLevel,
+            float cosY, float sinY, float cosP, float sinP,
+            boolean frontPosX, boolean frontPosY, boolean frontPosZ,
+            boolean frontPass
+    ) {
+        float fx = frontPosX ? 8.0f : -8.0f;
+        float fz = frontPosZ ? 8.0f : -8.0f;
+
+        int boxColor = frontPass ? 0x788AA0C2 : 0x447586A3;
+        int y0Color = frontPass ? 0x9978ACE0 : 0x5570A0D0;
+        int seaColor = frontPass ? 0x774494DC : 0x443A84C6;
+
+        float[][] corners = {{-8, -8}, {8, -8}, {8, 8}, {-8, 8}};
+        for (float[] c : corners) {
+            boolean isFrontPillar = (c[0] == fx && c[1] == fz);
+            if (isFrontPillar == frontPass) {
+                int[] p0 = project(cx, cy, scale, ySquash, midY, c[0], minY, c[1], cosY, sinY, cosP, sinP);
+                int[] p1 = project(cx, cy, scale, ySquash, midY, c[0], maxY, c[1], cosY, sinY, cosP, sinP);
+                drawLine(graphics, p0[0], p0[1], p1[0], p1[1], boxColor);
+            }
+        }
+
+        drawRingPass(graphics, cx, cy, scale, ySquash, midY, minY, cosY, sinY, cosP, sinP, fx, fz, !frontPosY, frontPass, boxColor);
+        drawRingPass(graphics, cx, cy, scale, ySquash, midY, maxY, cosY, sinY, cosP, sinP, fx, fz, frontPosY, frontPass, boxColor);
+
+        if (0 > minY && 0 < maxY) {
+            drawRingPass(graphics, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, fx, fz, false, frontPass, y0Color);
+        }
+        if (seaLevel > minY && seaLevel < maxY) {
+            drawRingPass(graphics, cx, cy, scale, ySquash, midY, seaLevel, cosY, sinY, cosP, sinP, fx, fz, false, frontPass, seaColor);
+        }
+    }
+
+    private void drawRingPass(
+            GuiGraphics graphics, float cx, float cy, float scale, float ySquash,
+            float midY, int wy,
+            float cosY, float sinY, float cosP, float sinP,
+            float fx, float fz, boolean wholeCapIsFront, boolean frontPass, int color
+    ) {
+        float[][] corners = {{-8, -8}, {8, -8}, {8, 8}, {-8, 8}};
+        for (int i = 0; i < 4; i++) {
+            float[] a = corners[i];
+            float[] b = corners[(i + 1) % 4];
+            boolean onFrontFace = wholeCapIsFront
+                    || (a[0] == b[0] && a[0] == fx)
+                    || (a[1] == b[1] && a[1] == fz);
+            if (onFrontFace == frontPass) {
+                int[] p0 = project(cx, cy, scale, ySquash, midY, a[0], wy, a[1], cosY, sinY, cosP, sinP);
+                int[] p1 = project(cx, cy, scale, ySquash, midY, b[0], wy, b[1], cosY, sinY, cosP, sinP);
+                drawLine(graphics, p0[0], p0[1], p1[0], p1[1], color);
+            }
+        }
+    }
+
+    private static boolean hasSameVisibleOre(ChunkOreSample sample, List<EditableOreFilter> filters, int lx, int wy, int lz, int oreIndex) {
+        int neighbor = sample.oreIndexAt(lx, wy, lz);
+        return neighbor == oreIndex && neighbor >= 0 && neighbor < filters.size() && filters.get(neighbor).isVisible();
+    }
+
+    private static void projectCorner(
+            float[] outX, float[] outY, int idx,
+            float rx, float ry, float rz,
+            float cx, float cy, float scale,
+            float cosY, float sinY, float cosP, float sinP
+    ) {
+        float x1 = rx * cosY - rz * sinY;
+        float z1 = rx * sinY + rz * cosY;
+        float y2 = ry * cosP - z1 * sinP;
+        outX[idx] = cx + x1 * scale;
+        outY[idx] = cy - y2 * scale;
+    }
+
+    private static void emitQuad(
+            VertexConsumer consumer, Matrix4f pose,
+            float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
+            int argb
+    ) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (argb >>> 16) & 0xFF;
+        int g = (argb >>> 8) & 0xFF;
+        int b = argb & 0xFF;
+        float cross = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if (cross > 0) {
+            emitVertex(consumer, pose, x0, y0, r, g, b, a);
+            emitVertex(consumer, pose, x3, y3, r, g, b, a);
+            emitVertex(consumer, pose, x2, y2, r, g, b, a);
+            emitVertex(consumer, pose, x1, y1, r, g, b, a);
+        } else {
+            emitVertex(consumer, pose, x0, y0, r, g, b, a);
+            emitVertex(consumer, pose, x1, y1, r, g, b, a);
+            emitVertex(consumer, pose, x2, y2, r, g, b, a);
+            emitVertex(consumer, pose, x3, y3, r, g, b, a);
+        }
+    }
+
+    private static void emitVertex(VertexConsumer consumer, Matrix4f pose, float x, float y, int r, int g, int b, int a) {
+        //? if <1.21 {
+        /*consumer.vertex(pose, x, y, 0.0f).color(r, g, b, a).endVertex();
+        *///?} else {
+        consumer.addVertex(pose, x, y, 0.0f).setColor(r, g, b, a);
+        //?}
+    }
+
+    private void drawYMarkerLabel(
+            GuiGraphics graphics, Font font, float cx, float cy, float scale, float ySquash,
+            float midY, int wy, float cosY, float sinY, float cosP, float sinP,
+            String text, int color
+    ) {
+        float[][] corners = {{-8, -8}, {8, -8}, {8, 8}, {-8, 8}};
+        int bestX = Integer.MIN_VALUE;
+        int bestY = 0;
+        for (float[] c : corners) {
+            int[] p = project(cx, cy, scale, ySquash, midY, c[0], wy, c[1], cosY, sinY, cosP, sinP);
+            if (p[0] > bestX) {
+                bestX = p[0];
+                bestY = p[1];
+            }
+        }
+        GuiCompat.drawString(graphics, font, text, bestX + 4, bestY - 4, color, false);
+    }
+
+    private static int[] project(
+            float cx, float cy, float scale, float ySquash, float midY,
+            float rx, float wy, float rz,
+            float cosY, float sinY, float cosP, float sinP
+    ) {
+        float ry = (wy - midY) * ySquash;
+        float x1 = rx * cosY - rz * sinY;
+        float z1 = rx * sinY + rz * cosY;
+        float y2 = ry * cosP - z1 * sinP;
+        return new int[]{Math.round(cx + x1 * scale), Math.round(cy - y2 * scale)};
+    }
+
+    private static void drawLine(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color) {
+        int dx = Math.abs(x1 - x0);
+        int dy = Math.abs(y1 - y0);
+        int steps = Math.max(1, Math.max(dx, dy));
+        for (int i = 0; i <= steps; i++) {
+            int px = x0 + (x1 - x0) * i / steps;
+            int py = y0 + (y1 - y0) * i / steps;
+            GuiCompat.fill(graphics, px, py, px + 1, py + 1, color);
+        }
+    }
+
+    private static int dimColor(int argb, float factor) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = Math.round(((argb >>> 16) & 0xFF) * factor);
+        int g = Math.round(((argb >>> 8) & 0xFF) * factor);
+        int b = Math.round((argb & 0xFF) * factor);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static int brightenColor(int argb, float factor) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = Math.min(255, Math.round(((argb >>> 16) & 0xFF) * factor));
+        int g = Math.min(255, Math.round(((argb >>> 8) & 0xFF) * factor));
+        int b = Math.min(255, Math.round((argb & 0xFF) * factor));
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private record GridCube(int lx, int wy, int lz, float depth, int oreIndex) {}
+
+    private record OreToggleHitbox(int x0, int y0, int x1, int y1, List<Integer> filterIndices) {}
+
+    private static final class OreTotalGroup {
+        final String name;
+        final int colorArgb;
+        final List<Integer> filterIndices = new ArrayList<>();
+        int count = 0;
+        boolean anyVisible = false;
+        boolean highlighted = false;
+
+        OreTotalGroup(String name, int colorArgb) {
+            this.name = name;
+            this.colorArgb = colorArgb;
+        }
+    }
+}

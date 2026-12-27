@@ -19,6 +19,9 @@ config = "rockandstone.mixins.json"
 [[mixins]]
 config = "rockandstone.compat.mixins.json"
 
+[[mixins]]
+config = "rockandstone.client.mixins.json"
+
 [[dependencies.rockandstone]]
 modId = "neoforge"
 type = "required"

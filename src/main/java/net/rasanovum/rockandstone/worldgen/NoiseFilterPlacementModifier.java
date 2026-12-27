@@ -74,9 +74,14 @@ public class NoiseFilterPlacementModifier extends PlacementModifier {
     @Override
     public Stream<BlockPos> getPositions(PlacementContext context, RandomSource random, BlockPos pos) {
         WorldGenLevel level = context.getLevel();
+        NoiseRouter noiseRouter = null;
+        if (level instanceof PreviewNoiseProvider provider) {
+            noiseRouter = provider.rockandstone$getNoiseRouter();
+        } else if (level.getChunkSource() instanceof ServerChunkCache chunkCache) {
+            noiseRouter = chunkCache.randomState().router();
+        }
 
-        if (level.getChunkSource() instanceof ServerChunkCache chunkCache) {
-            NoiseRouter noiseRouter = chunkCache.randomState().router();
+        if (noiseRouter != null) {
             boolean isCorrectRegion = matches(noiseRouter, pos,
                     minTemp, maxTemp,
                     minHumidity, maxHumidity,
