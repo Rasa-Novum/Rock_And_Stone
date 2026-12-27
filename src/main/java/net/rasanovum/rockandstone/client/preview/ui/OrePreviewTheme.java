@@ -98,7 +98,7 @@ public final class OrePreviewTheme {
         this.textDisabled = color(json, "textDisabled", 0xFF6B655F);
         this.textHighlight = color(json, "textHighlight", 0xFF85B2A9);
         this.statusSpawns = color(json, "statusSpawns", 0xFF93C263);
-        this.statusExcluded = color(json, "statusExcluded", 0xFFD4B06A);
+        this.statusExcluded = color(json, "statusExcluded", 0xFFE06C65);
         this.statusVanilla = color(json, "statusVanilla", 0xFFAC9C91);
         this.accordionHeader = color(json, "accordionHeader", 0xFF1F1D1B);
         this.accordionHeaderHover = color(json, "accordionHeaderHover", 0xFF2E2722);

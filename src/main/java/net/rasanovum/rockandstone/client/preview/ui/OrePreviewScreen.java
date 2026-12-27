@@ -1055,8 +1055,7 @@ public final class OrePreviewScreen extends CompatScreen {
 
     private String currentBiomeButtonLabel() {
         if (overworldBiomes.isEmpty()) return "No Biomes";
-        String name = formatBiomeDropdownLabel(overworldBiomes.get(selectedBiomeIndex));
-        return name + (biomeDropdownOpen ? " ^" : " v");
+        return formatBiomeDropdownLabel(overworldBiomes.get(selectedBiomeIndex));
     }
 
     private static String formatBiomeDropdownLabel(ResourceKey<Biome> key) {

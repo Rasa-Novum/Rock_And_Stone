@@ -490,26 +490,24 @@ public final class ChunkViewportRenderer {
         drawWireframePass(graphics, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
 
-        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y=" + viewMinY, theme.markerMinY);
+        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, theme.markerMinY);
         if (0 > viewMinY && 0 < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y=0", theme.markerY0);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y = 0", theme.markerY0);
         }
         if (sample.seaLevel() > viewMinY && sample.seaLevel() < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea " + sample.seaLevel(), theme.markerSea);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea = " + sample.seaLevel(), theme.markerSea);
         }
-
-        GuiCompat.drawString(graphics, font, "Drag to Orbit  |  Scroll to Zoom", x + 2, y + 4, theme.textMuted, false);
 
         if (hovered != null) {
             EditableOreFilter f = filters.get(hovered.oreIndex);
             ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
             List<Component> tip = new ArrayList<>();
-            tip.add(Component.literal(f.displayName() + " (Y=" + hovered.wy + ")")
+            tip.add(Component.literal(f.displayName() + " (Y = " + hovered.wy + ")")
                     .withStyle(s -> s.withColor(f.colorArgb() & 0xFFFFFF)));
             if (st != null) {
                 tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));
                 if (st.blockCount() > 0) {
-                    tip.add(Component.literal("Y Range: " + st.minFoundY() + ".." + st.maxFoundY() + " (Peak Y=" + st.peakY() + ")"));
+                    tip.add(Component.literal("Y Range: " + st.minFoundY() + ".." + st.maxFoundY() + " (Peak Y = " + st.peakY() + ")"));
                 }
             }
             return tip;
