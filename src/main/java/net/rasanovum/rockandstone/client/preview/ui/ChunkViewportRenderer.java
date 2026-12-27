@@ -6,6 +6,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.rasanovum.rockandstone.client.preview.model.ChunkOreSample;
 import net.rasanovum.rockandstone.client.preview.model.EditableOreFilter;
 import net.rasanovum.rosetta.client.gui.GuiCompat;
@@ -14,10 +16,12 @@ import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 
 public final class ChunkViewportRenderer {
     public static final int INNER_PAD = 6;
@@ -32,9 +36,34 @@ public final class ChunkViewportRenderer {
     private float zoom = DEFAULT_ZOOM;
 
     private final List<OreToggleHitbox> oreHitboxes = new ArrayList<>();
+    private final List<GoldDrop> goldDrops = new ArrayList<>();
+    private final Random goldRandom = new Random();
+    private long lastGoldFrameNanos = 0L;
     private int hideAllX0, hideAllY0, hideAllX1, hideAllY1;
     private int showAllX0, showAllY0, showAllX1, showAllY1;
     private boolean hasPanelButtons = false;
+
+    public void triggerGoldRain() {
+        ItemStack[] goldItems = {
+                new ItemStack(Items.RAW_GOLD),
+                new ItemStack(Items.GOLD_INGOT),
+                new ItemStack(Items.RAW_GOLD),
+                new ItemStack(Items.GOLD_INGOT),
+                new ItemStack(Items.GOLD_NUGGET)
+        };
+        for (int i = 0; i < 48; i++) {
+            float relX = 0.04f + goldRandom.nextFloat() * 0.92f;
+            float startY = -18.0f - goldRandom.nextFloat() * 240.0f;
+            float vx = (goldRandom.nextFloat() - 0.5f) * 26.0f;
+            float vy = 65.0f + goldRandom.nextFloat() * 75.0f;
+            float angle = goldRandom.nextFloat() * 360.0f;
+            float spin = (goldRandom.nextFloat() - 0.5f) * 260.0f;
+            float scale = 0.75f + goldRandom.nextFloat() * 0.55f;
+            ItemStack stack = goldItems[goldRandom.nextInt(goldItems.length)];
+            goldDrops.add(new GoldDrop(relX, startY, vx, vy, angle, spin, scale, stack));
+        }
+        lastGoldFrameNanos = System.nanoTime();
+    }
 
     public void resetCamera() {
         this.yaw = DEFAULT_YAW;
@@ -126,11 +155,16 @@ public final class ChunkViewportRenderer {
         int barH = bottomBarHeight(width);
         int barY = y + height - barH;
 
-        if (loading || sample == null) {
+        if (loading || sample == null || sample.syntheticClimate()) {
+            String message = loading
+                    ? "Sampling representative biome chunk..."
+                    : (sample != null && sample.syntheticClimate()
+                            ? "Biome not found within 12,800 blocks on this seed (click Regenerate to search further)"
+                            : "Select a biome to preview ores");
             GuiCompat.drawCenteredString(
                     graphics,
                     font,
-                    loading ? "Sampling representative biome chunk..." : "Select a biome to preview ores",
+                    message,
                     x + width / 2,
                     y + (height - barH) / 2 - 4,
                     theme.textMuted
@@ -160,6 +194,8 @@ public final class ChunkViewportRenderer {
                 mouseX, mouseY,
                 sample, filters, highlightedFilterIndex
         );
+
+        renderGoldRain(graphics, canvasX, contentY, canvasW, contentH);
 
         GuiCompat.disableScissor(graphics);
 
@@ -389,8 +425,15 @@ public final class ChunkViewportRenderer {
         boolean showPosY = camY >= 0.0f;
         boolean showPosZ = camZ >= 0.0f;
 
-        drawWireframePass(graphics, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+        Map<Long, Integer> backWireframe = new LinkedHashMap<>(1024);
+        Map<Long, Integer> frontWireframe = new LinkedHashMap<>(1024);
+        collectWireframePixels(backWireframe, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, false);
+        collectWireframePixels(frontWireframe, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+                cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
+        backWireframe.keySet().removeAll(frontWireframe.keySet());
+
+        flushWireframePixels(graphics, backWireframe);
 
         List<GridCube> cubes = new ArrayList<>(512);
         for (int ly = 0; ly < sample.height(); ly++) {
@@ -487,8 +530,7 @@ public final class ChunkViewportRenderer {
 
         GuiCompat.flush(graphics);
 
-        drawWireframePass(graphics, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
-                cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
+        flushWireframePixels(graphics, frontWireframe);
 
         drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, theme.markerMinY);
         if (0 > viewMinY && 0 < viewMaxY) {
@@ -515,8 +557,8 @@ public final class ChunkViewportRenderer {
         return null;
     }
 
-    private void drawWireframePass(
-            GuiGraphics graphics, OrePreviewTheme theme, float cx, float cy, float scale, float ySquash,
+    private void collectWireframePixels(
+            Map<Long, Integer> pixels, OrePreviewTheme theme, float cx, float cy, float scale, float ySquash,
             float midY, int minY, int maxY, int seaLevel,
             float cosY, float sinY, float cosP, float sinP,
             boolean frontPosX, boolean frontPosY, boolean frontPosZ,
@@ -535,23 +577,23 @@ public final class ChunkViewportRenderer {
             if (isFrontPillar == frontPass) {
                 int[] p0 = project(cx, cy, scale, ySquash, midY, c[0], minY, c[1], cosY, sinY, cosP, sinP);
                 int[] p1 = project(cx, cy, scale, ySquash, midY, c[0], maxY, c[1], cosY, sinY, cosP, sinP);
-                drawLine(graphics, p0[0], p0[1], p1[0], p1[1], boxColor);
+                plotLine(pixels, p0[0], p0[1], p1[0], p1[1], boxColor);
             }
         }
 
-        drawRingPass(graphics, cx, cy, scale, ySquash, midY, minY, cosY, sinY, cosP, sinP, fx, fz, !frontPosY, frontPass, boxColor);
-        drawRingPass(graphics, cx, cy, scale, ySquash, midY, maxY, cosY, sinY, cosP, sinP, fx, fz, frontPosY, frontPass, boxColor);
+        collectRingPixels(pixels, cx, cy, scale, ySquash, midY, minY, cosY, sinY, cosP, sinP, fx, fz, !frontPosY, frontPass, boxColor);
+        collectRingPixels(pixels, cx, cy, scale, ySquash, midY, maxY, cosY, sinY, cosP, sinP, fx, fz, frontPosY, frontPass, boxColor);
 
-        if (0 > minY && 0 < maxY) {
-            drawRingPass(graphics, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, fx, fz, false, frontPass, y0Color);
-        }
         if (seaLevel > minY && seaLevel < maxY) {
-            drawRingPass(graphics, cx, cy, scale, ySquash, midY, seaLevel, cosY, sinY, cosP, sinP, fx, fz, false, frontPass, seaColor);
+            collectRingPixels(pixels, cx, cy, scale, ySquash, midY, seaLevel, cosY, sinY, cosP, sinP, fx, fz, false, frontPass, seaColor);
+        }
+        if (0 > minY && 0 < maxY) {
+            collectRingPixels(pixels, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, fx, fz, false, frontPass, y0Color);
         }
     }
 
-    private void drawRingPass(
-            GuiGraphics graphics, float cx, float cy, float scale, float ySquash,
+    private void collectRingPixels(
+            Map<Long, Integer> pixels, float cx, float cy, float scale, float ySquash,
             float midY, int wy,
             float cosY, float sinY, float cosP, float sinP,
             float fx, float fz, boolean wholeCapIsFront, boolean frontPass, int color
@@ -566,8 +608,29 @@ public final class ChunkViewportRenderer {
             if (onFrontFace == frontPass) {
                 int[] p0 = project(cx, cy, scale, ySquash, midY, a[0], wy, a[1], cosY, sinY, cosP, sinP);
                 int[] p1 = project(cx, cy, scale, ySquash, midY, b[0], wy, b[1], cosY, sinY, cosP, sinP);
-                drawLine(graphics, p0[0], p0[1], p1[0], p1[1], color);
+                plotLine(pixels, p0[0], p0[1], p1[0], p1[1], color);
             }
+        }
+    }
+
+    private static void plotLine(Map<Long, Integer> pixels, int x0, int y0, int x1, int y1, int color) {
+        int dx = Math.abs(x1 - x0);
+        int dy = Math.abs(y1 - y0);
+        int steps = Math.max(1, Math.max(dx, dy));
+        for (int i = 0; i <= steps; i++) {
+            int px = x0 + (x1 - x0) * i / steps;
+            int py = y0 + (y1 - y0) * i / steps;
+            long key = (((long) px) << 32) | (py & 0xFFFFFFFFL);
+            pixels.put(key, color);
+        }
+    }
+
+    private static void flushWireframePixels(GuiGraphics graphics, Map<Long, Integer> pixels) {
+        for (Map.Entry<Long, Integer> entry : pixels.entrySet()) {
+            long key = entry.getKey();
+            int px = (int) (key >> 32);
+            int py = (int) key;
+            GuiCompat.fill(graphics, px, py, px + 1, py + 1, entry.getValue());
         }
     }
 
@@ -650,17 +713,6 @@ public final class ChunkViewportRenderer {
         return new int[]{Math.round(cx + x1 * scale), Math.round(cy - y2 * scale)};
     }
 
-    private static void drawLine(GuiGraphics graphics, int x0, int y0, int x1, int y1, int color) {
-        int dx = Math.abs(x1 - x0);
-        int dy = Math.abs(y1 - y0);
-        int steps = Math.max(1, Math.max(dx, dy));
-        for (int i = 0; i <= steps; i++) {
-            int px = x0 + (x1 - x0) * i / steps;
-            int py = y0 + (y1 - y0) * i / steps;
-            GuiCompat.fill(graphics, px, py, px + 1, py + 1, color);
-        }
-    }
-
     private static int dimColor(int argb, float factor) {
         int a = (argb >>> 24) & 0xFF;
         int r = Math.round(((argb >>> 16) & 0xFF) * factor);
@@ -677,7 +729,64 @@ public final class ChunkViewportRenderer {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
+    private void renderGoldRain(GuiGraphics graphics, int x, int y, int width, int height) {
+        if (goldDrops.isEmpty()) {
+            return;
+        }
+        long now = System.nanoTime();
+        float dt = lastGoldFrameNanos == 0L ? 0.016f : Math.min(0.05f, (now - lastGoldFrameNanos) / 1_000_000_000.0f);
+        lastGoldFrameNanos = now;
+
+        Iterator<GoldDrop> it = goldDrops.iterator();
+        while (it.hasNext()) {
+            GoldDrop drop = it.next();
+            drop.vy += 210.0f * dt;
+            drop.y += drop.vy * dt;
+            drop.relX += (drop.vx * dt) / Math.max(1.0f, width);
+            drop.angle = (drop.angle + drop.spin * dt) % 360.0f;
+
+            if (drop.y > height + 24.0f) {
+                it.remove();
+                continue;
+            }
+            if (drop.y < -24.0f) {
+                continue;
+            }
+
+            float drawX = x + drop.relX * width;
+            float drawY = y + drop.y;
+            GuiCompat.pushPose(graphics);
+            GuiCompat.translate(graphics, drawX, drawY);
+            GuiCompat.rotateDegrees(graphics, drop.angle);
+            GuiCompat.scale(graphics, drop.scale, drop.scale);
+            graphics.renderItem(drop.stack, -8, -8);
+            GuiCompat.popPose(graphics);
+        }
+    }
+
     private record GridCube(int lx, int wy, int lz, float depth, int oreIndex) {}
+
+    private static final class GoldDrop {
+        float relX;
+        float y;
+        float vx;
+        float vy;
+        float angle;
+        final float spin;
+        final float scale;
+        final ItemStack stack;
+
+        GoldDrop(float relX, float y, float vx, float vy, float angle, float spin, float scale, ItemStack stack) {
+            this.relX = relX;
+            this.y = y;
+            this.vx = vx;
+            this.vy = vy;
+            this.angle = angle;
+            this.spin = spin;
+            this.scale = scale;
+            this.stack = stack;
+        }
+    }
 
     private record OreToggleHitbox(int x0, int y0, int x1, int y1, List<Integer> filterIndices) {}
 

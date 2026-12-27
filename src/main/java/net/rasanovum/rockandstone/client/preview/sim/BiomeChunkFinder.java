@@ -16,8 +16,9 @@ import java.util.Optional;
 import java.util.function.BooleanSupplier;
 
 public final class BiomeChunkFinder {
-    private static final int QUART_STEP = 4;
-    private static final int MAX_RING = 128;
+    private static final int FINE_MAX_RING = 96;
+    private static final int COARSE_STEP_CHUNKS = 4;
+    private static final int COARSE_MAX_RING = 200;
     private static final int TARGET_CANDIDATES = 7;
 
     private BiomeChunkFinder() {}
@@ -38,28 +39,14 @@ public final class BiomeChunkFinder {
         BiomeCompat.Sampler resolver = BiomeCompat.resolver(biomeSource, BiomeCompat.climateSampler(randomState));
         NoiseRouter router = randomState.router();
 
-        List<Candidate> found = new ArrayList<>();
-        int startX = attemptOffset * 64;
-        int startZ = attemptOffset * 48;
+        int startChunkX = attemptOffset * 64;
+        int startChunkZ = attemptOffset * 48;
 
-        for (int ring = 0; ring <= MAX_RING && found.size() < TARGET_CANDIDATES; ring++) {
-            if (cancelled.getAsBoolean()) {
-                return new SearchResult(new ChunkPos(0, 0), List.of(new ChunkPos(0, 0)), true);
-            }
-            if (ring == 0) {
-                checkQuart(resolver, router, targetBiome, startX, startZ, found);
-                continue;
-            }
-            int min = -ring;
-            int max = ring;
-            for (int dx = min; dx <= max && found.size() < TARGET_CANDIDATES; dx++) {
-                checkQuart(resolver, router, targetBiome, startX + dx * QUART_STEP, startZ + min * QUART_STEP, found);
-                checkQuart(resolver, router, targetBiome, startX + dx * QUART_STEP, startZ + max * QUART_STEP, found);
-            }
-            for (int dz = min + 1; dz < max && found.size() < TARGET_CANDIDATES; dz++) {
-                checkQuart(resolver, router, targetBiome, startX + min * QUART_STEP, startZ + dz * QUART_STEP, found);
-                checkQuart(resolver, router, targetBiome, startX + max * QUART_STEP, startZ + dz * QUART_STEP, found);
-            }
+        List<Candidate> found = new ArrayList<>();
+        searchAtQuartY(resolver, router, targetBiome, startChunkX, startChunkZ, 24, cancelled, found);
+
+        if (found.isEmpty() && !cancelled.getAsBoolean()) {
+            searchAtQuartY(resolver, router, targetBiome, startChunkX, startChunkZ, -8, cancelled, found);
         }
 
         if (found.isEmpty()) {
@@ -87,31 +74,83 @@ public final class BiomeChunkFinder {
         return new SearchResult(best.chunkPos(), allChunks, false);
     }
 
-    private static void checkQuart(
+    private static void searchAtQuartY(
             BiomeCompat.Sampler resolver,
             NoiseRouter router,
             ResourceKey<Biome> targetBiome,
-            int qx,
-            int qz,
+            int startChunkX,
+            int startChunkZ,
+            int qy,
+            BooleanSupplier cancelled,
+            List<Candidate> found
+    ) {
+        for (int ring = 0; ring <= FINE_MAX_RING && found.size() < TARGET_CANDIDATES; ring++) {
+            if (cancelled.getAsBoolean()) return;
+            sampleRing(resolver, router, targetBiome, startChunkX, startChunkZ, ring, 1, qy, found);
+        }
+
+        int startCoarseRing = (FINE_MAX_RING / COARSE_STEP_CHUNKS) + 1;
+        for (int ring = startCoarseRing; ring <= COARSE_MAX_RING && found.size() < TARGET_CANDIDATES; ring++) {
+            if (cancelled.getAsBoolean()) return;
+            sampleRing(resolver, router, targetBiome, startChunkX, startChunkZ, ring, COARSE_STEP_CHUNKS, qy, found);
+        }
+    }
+
+    private static void sampleRing(
+            BiomeCompat.Sampler resolver,
+            NoiseRouter router,
+            ResourceKey<Biome> targetBiome,
+            int startChunkX,
+            int startChunkZ,
+            int ring,
+            int stepChunks,
+            int qy,
+            List<Candidate> found
+    ) {
+        if (ring == 0) {
+            checkChunk(resolver, router, targetBiome, startChunkX, startChunkZ, qy, found);
+            return;
+        }
+        int min = -ring;
+        int max = ring;
+        for (int dx = min; dx <= max && found.size() < TARGET_CANDIDATES; dx++) {
+            checkChunk(resolver, router, targetBiome, startChunkX + dx * stepChunks, startChunkZ + min * stepChunks, qy, found);
+            checkChunk(resolver, router, targetBiome, startChunkX + dx * stepChunks, startChunkZ + max * stepChunks, qy, found);
+        }
+        for (int dz = min + 1; dz < max && found.size() < TARGET_CANDIDATES; dz++) {
+            checkChunk(resolver, router, targetBiome, startChunkX + min * stepChunks, startChunkZ + dz * stepChunks, qy, found);
+            checkChunk(resolver, router, targetBiome, startChunkX + max * stepChunks, startChunkZ + dz * stepChunks, qy, found);
+        }
+    }
+
+    private static void checkChunk(
+            BiomeCompat.Sampler resolver,
+            NoiseRouter router,
+            ResourceKey<Biome> targetBiome,
+            int chunkX,
+            int chunkZ,
+            int qy,
             List<Candidate> out
     ) {
-        Holder<Biome> sampled = resolver.getNoiseBiome(qx, 16, qz);
+        int qx = (chunkX << 2) + 2;
+        int qz = (chunkZ << 2) + 2;
+        Holder<Biome> sampled = resolver.getNoiseBiome(qx, qy, qz);
         Optional<ResourceKey<Biome>> key = sampled.unwrapKey();
         if (key.isEmpty() || !key.get().equals(targetBiome)) {
             return;
         }
-        int blockX = (qx << 2) + 8;
-        int blockZ = (qz << 2) + 8;
-        ChunkPos pos = new ChunkPos(blockX >> 4, blockZ >> 4);
-
+        ChunkPos pos = new ChunkPos(chunkX, chunkZ);
         for (Candidate existing : out) {
-            int dcx = existing.chunkPos().x - pos.x;
-            int dcz = existing.chunkPos().z - pos.z;
+            int dcx = existing.chunkPos().x - chunkX;
+            int dcz = existing.chunkPos().z - chunkZ;
             if (dcx * dcx + dcz * dcz < 16) {
                 return;
             }
         }
-        DensityFunction.SinglePointContext pt = new DensityFunction.SinglePointContext(blockX, 64, blockZ);
+        int blockX = (chunkX << 4) + 8;
+        int blockZ = (chunkZ << 4) + 8;
+        int blockY = qy << 2;
+        DensityFunction.SinglePointContext pt = new DensityFunction.SinglePointContext(blockX, blockY, blockZ);
         double t = router.temperature().compute(pt);
         double h = router.vegetation().compute(pt);
         double e = router.erosion().compute(pt);

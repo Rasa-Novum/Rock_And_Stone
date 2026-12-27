@@ -8,6 +8,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
@@ -1019,6 +1021,17 @@ public final class OrePreviewScreen extends CompatScreen {
 
     @Override
     protected boolean onKeyPress(KeyInput input, BooleanSupplier next) {
+        if ((input.key() == 257 || input.key() == 335) && searchBox != null && searchBox.isFocused()) {
+            String normalized = searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+            if ("we're rich!".equals(normalized) || "we're rich".equals(normalized)
+                    || "were rich!".equals(normalized) || "were rich".equals(normalized)) {
+                viewport.triggerGoldRain();
+                Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.15f));
+                setStatus("We're rich!", 0xFFFCEE4B);
+                searchBox.setValue("");
+                return true;
+            }
+        }
         if (input.key() == 256) {
             if (biomeDropdownOpen) {
                 biomeDropdownOpen = false;

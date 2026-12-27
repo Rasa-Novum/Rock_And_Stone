@@ -27,7 +27,7 @@ public final class FlatButton extends CompatButton {
         int y = getY();
         int w = getWidth();
         int h = getHeight();
-        boolean hovered = this.active && this.isHoveredOrFocused();
+        boolean hovered = this.active && this.isHovered();
 
         int bg;
         int border;
