@@ -1,5 +1,6 @@
 package net.rasanovum.rockandstone.client.preview.ui;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
@@ -13,8 +14,8 @@ import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.client.preview.model.ChunkOreSample;
 import net.rasanovum.rockandstone.client.preview.model.EditableOreFilter;
 import net.rasanovum.rosetta.client.gui.GuiCompat;
+import net.rasanovum.rosetta.util.ClientCompat;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -510,7 +511,7 @@ public final class ChunkViewportRenderer {
         cubes.sort(Comparator.comparingDouble(GridCube::depth));
 
         VertexConsumer consumer = graphics.bufferSource().getBuffer(RenderType.gui());
-        Matrix4f pose = graphics.pose().last().pose();
+        PoseStack.Pose pose = graphics.pose().last();
 
         GridCube hovered = null;
         float[] px = new float[8];
@@ -682,34 +683,23 @@ public final class ChunkViewportRenderer {
     }
 
     private static void emitQuad(
-            VertexConsumer consumer, Matrix4f pose,
+            VertexConsumer consumer, PoseStack.Pose pose,
             float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3,
             int argb
     ) {
-        int a = (argb >>> 24) & 0xFF;
-        int r = (argb >>> 16) & 0xFF;
-        int g = (argb >>> 8) & 0xFF;
-        int b = argb & 0xFF;
+        int a = (argb >>> 24) & 0xFF, r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
         float cross = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
         if (cross > 0) {
-            emitVertex(consumer, pose, x0, y0, r, g, b, a);
-            emitVertex(consumer, pose, x3, y3, r, g, b, a);
-            emitVertex(consumer, pose, x2, y2, r, g, b, a);
-            emitVertex(consumer, pose, x1, y1, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x0, y0, 0f, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x3, y3, 0f, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x2, y2, 0f, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x1, y1, 0f, r, g, b, a);
         } else {
-            emitVertex(consumer, pose, x0, y0, r, g, b, a);
-            emitVertex(consumer, pose, x1, y1, r, g, b, a);
-            emitVertex(consumer, pose, x2, y2, r, g, b, a);
-            emitVertex(consumer, pose, x3, y3, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x0, y0, 0f, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x1, y1, 0f, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x2, y2, 0f, r, g, b, a);
+            ClientCompat.putVertex(pose, consumer, x3, y3, 0f, r, g, b, a);
         }
-    }
-
-    private static void emitVertex(VertexConsumer consumer, Matrix4f pose, float x, float y, int r, int g, int b, int a) {
-        //? if <1.21 {
-        /*consumer.vertex(pose, x, y, 0.0f).color(r, g, b, a).endVertex();
-        *///?} else {
-        consumer.addVertex(pose, x, y, 0.0f).setColor(r, g, b, a);
-        //?}
     }
 
     private void drawYMarkerLabel(

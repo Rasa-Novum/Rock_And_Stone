@@ -17,6 +17,7 @@ import net.rasanovum.rosetta.util.RegistryCompat;
 @Mod(RockAndStone.MOD_ID)
 public final class NeoForgeMain {
     public NeoForgeMain(IEventBus modEventBus) {
+        RockAndStone.REGISTRAR.register(BuiltInRegistries.FEATURE, "surface_samples", SurfaceSampleFeature::new);
         RockAndStone.REGISTRAR.register(RegistrationContext.create(modEventBus));
         RockAndStone.initialize();
         if (FMLEnvironment.dist.isClient()) {
@@ -36,12 +37,6 @@ public final class NeoForgeMain {
                         RockAndStone.HOTSPOT_TRIGGER = trigger;
                         return trigger;
                     });
-        }
-
-        if (event.getRegistryKey().equals(BuiltInRegistries.FEATURE.key())) {
-            event.register(BuiltInRegistries.FEATURE.key(),
-                    RegistryCompat.getLocation(RockAndStone.MOD_ID, "surface_samples"),
-                    SurfaceSampleFeature::new);
         }
     }
 

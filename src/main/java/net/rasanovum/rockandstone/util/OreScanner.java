@@ -15,6 +15,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseRouter;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
+import net.rasanovum.rosetta.util.EntityCompat;
 import net.rasanovum.rosetta.util.WorldCompat;
 
 import java.util.HashMap;
@@ -24,7 +25,7 @@ public class OreScanner {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 
         dispatcher.register(Commands.literal("scanOresCurrentChunk")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> EntityCompat.hasPermission(source, 2))
                 .executes(context -> {
                     CommandSourceStack source = context.getSource();
                     ServerLevel world = source.getLevel();
@@ -81,7 +82,7 @@ public class OreScanner {
         );
 
         dispatcher.register(Commands.literal("scanOresChunkRadius")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> EntityCompat.hasPermission(source, 2))
                 .then(Commands.argument("radiusInChunks", IntegerArgumentType.integer(1, 32))
                         .executes(context -> {
                             CommandSourceStack source = context.getSource();

@@ -7,7 +7,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.level.block.Block;
+import net.rasanovum.rosetta.util.ClientCompat;
 import net.rasanovum.rosetta.util.RegistryCompat;
+import net.rasanovum.rosetta.util.ResourceCompat;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
@@ -80,16 +82,15 @@ public final class OreColorExtractor {
     }
 
     private @Nullable Integer sampleTexture(ResourceLocation loc, boolean skipStoneGray, boolean stripDarkOutline) {
-        var resOpt = resourceManager != null ? resourceManager.getResource(loc) : java.util.Optional.<net.minecraft.server.packs.resources.Resource>empty();
-        if (resOpt.isEmpty()) return null;
-        try (var stream = resOpt.get().open(); NativeImage img = NativeImage.read(stream)) {
+        if (resourceManager == null || !ResourceCompat.hasResource(resourceManager, loc)) return null;
+        try (var stream = ResourceCompat.open(resourceManager, loc); NativeImage img = NativeImage.read(stream)) {
             int size = Math.min(img.getWidth(), img.getHeight());
             if (size <= 0) return null;
             int[] rgb = new int[size * size];
             int count = 0, brightCount = 0;
             for (int y = 0; y < size; y++) {
                 for (int x = 0; x < size; x++) {
-                    int abgr = img.getPixelRGBA(x, y);
+                    int abgr = ClientCompat.nativeImageGetPixel(img, x, y);
                     if (((abgr >>> 24) & 0xFF) < 128) continue;
                     int r = abgr & 0xFF, g = (abgr >>> 8) & 0xFF, b = (abgr >>> 16) & 0xFF;
                     if (skipStoneGray) {

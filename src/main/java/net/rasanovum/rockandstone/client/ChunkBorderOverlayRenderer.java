@@ -39,7 +39,7 @@ public final class ChunkBorderOverlayRenderer {
         CoreItems.Drill drill = RockAndStone.CORE_DRILL.get();
         if (sh == null || (!player.getMainHandItem().is(drill) && !player.getOffhandItem().is(drill))) return;
 
-        Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        Vec3 cam = ClientCompat.cameraPosition(ClientCompat.mainCamera(Minecraft.getInstance()));
         int minX = SectionPos.blockToSectionCoord(player.getBlockX()) << 4, minZ = SectionPos.blockToSectionCoord(player.getBlockZ()) << 4;
         int topY = Math.min(WorldCompat.maxBuildHeight(level) - 1, player.getBlockY() + 10), botY = Math.max(WorldCompat.minBuildHeight(level), player.getBlockY() - 12);
         double[][] hs = new double[18][18];
