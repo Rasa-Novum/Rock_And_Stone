@@ -191,7 +191,7 @@ public final class ChunkViewportRenderer {
                 mouseX, mouseY,
                 displaySample, filters, highlightedFilterIndex,
                 sample != null && sample.syntheticClimate() && !loading,
-                false
+                false, -1
         );
 
         renderGoldRain(graphics, canvasX, contentY, canvasW, contentH);
@@ -203,9 +203,9 @@ public final class ChunkViewportRenderer {
     }
 
     public @Nullable List<Component> renderBookCutaway(GuiGraphics g, Font f, OrePreviewTheme t, int x, int y, int w, int h,
-                                                       int mx, int my, ChunkOreSample s, List<EditableOreFilter> flt, int hi) {
+                                                       int mx, int my, ChunkOreSample s, List<EditableOreFilter> flt, int hi, int sampleYield) {
         GuiCompat.enableScissor(g, x, y, x + w, y + h);
-        List<Component> tip = renderCutaway3D(g, f, t, x, y, w, h, mx, my, s, flt, hi, false, true);
+        List<Component> tip = renderCutaway3D(g, f, t, x, y, w, h, mx, my, s, flt, hi, false, true, sampleYield);
         GuiCompat.disableScissor(g);
         return tip;
     }
@@ -379,7 +379,8 @@ public final class ChunkViewportRenderer {
             List<EditableOreFilter> filters,
             int highlightedFilterIndex,
             boolean biomeNotFound,
-            boolean bookStyle
+            boolean bookStyle,
+            int bookYield
     ) {
         int seaLevel = sample != null ? sample.seaLevel() : 63;
         int viewMinY = sample != null ? sample.minY() : -64;
@@ -434,7 +435,7 @@ public final class ChunkViewportRenderer {
 
         OreHover hovered = null;
         if (sample != null) {
-            if (RockAndStoneConfig.previewRenderStyle == RockAndStoneConfig.PreviewRenderStyle.VOXEL) {
+            if (!bookStyle && RockAndStoneConfig.previewRenderStyle == RockAndStoneConfig.PreviewRenderStyle.VOXEL) {
                 hovered = renderVoxels(graphics, sample, filters, highlightedFilterIndex, mouseX, mouseY,
                         cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ);
             } else {
@@ -463,11 +464,21 @@ public final class ChunkViewportRenderer {
             EditableOreFilter f = filters.get(hovered.oreIndex);
             ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
             List<Component> tip = new ArrayList<>();
+            int titleRgb = readableTooltipRgb(f.colorArgb());
+            if (bookStyle) {
+                tip.add(Component.literal(f.displayName()).withStyle(s -> s.withColor(titleRgb)));
+                if (bookYield >= RockAndStoneConfig.coreSampleDetailYield && st != null) {
+                    tip.add(Component.translatable("tooltip.rockandstone.core_sample.amount", st.blockCount()));
+                    if (st.blockCount() > 0) {
+                        tip.add(Component.translatable("tooltip.rockandstone.core_sample.y_range", st.minFoundY(), st.maxFoundY()));
+                    }
+                }
+                return tip;
+            }
             String yInfo = hovered.minY == hovered.maxY ? ("Y = " + hovered.minY) : ("Y = " + hovered.minY + ".." + hovered.maxY);
             String title = hovered.clumpCount != null
                     ? f.displayName() + " (" + hovered.clumpCount + (hovered.clumpCount == 1 ? " block, " : " blocks, ") + yInfo + ")"
                     : f.displayName() + " (" + yInfo + ")";
-            int titleRgb = readableTooltipRgb(f.colorArgb());
             tip.add(Component.literal(title).withStyle(s -> s.withColor(titleRgb)));
             if (st != null) {
                 tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));

@@ -3,7 +3,8 @@ package net.rasanovum.rockandstone.client.preview.ui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.*;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -14,7 +15,7 @@ import net.rasanovum.rockandstone.client.CoreSampleClient;
 import net.rasanovum.rockandstone.client.preview.datapack.OreColorExtractor;
 import net.rasanovum.rockandstone.client.preview.model.*;
 import net.rasanovum.rockandstone.item.CoreSampleData;
-import net.rasanovum.rockandstone.util.DynamicOreRequirements;
+import net.rasanovum.rockandstone.util.*;
 import net.rasanovum.rosetta.client.gui.*;
 import net.rasanovum.rosetta.util.RegistryCompat;
 import org.jetbrains.annotations.Nullable;
@@ -33,42 +34,96 @@ public final class CoreSampleBookScreen extends CompatScreen {
     private final ChunkViewportRenderer viewport = new ChunkViewportRenderer();
     private final PreviewScrollbar scrollbar = new PreviewScrollbar(16);
     private final List<EditableOreFilter> filters;
+    private final int[] groupCounts;
     private final ChunkOreSample sample;
     private int leftPos, topPos, listScroll;
+
+    private static final class OreGroup {
+        final String key;
+        ResourceLocation id;
+        Block rep;
+        String name;
+        int count;
+        OreGroup(String key, ResourceLocation id, Block rep, String name) { this.key = key; this.id = id; this.rep = rep; this.name = name; }
+    }
 
     public CoreSampleBookScreen(@Nullable Screen parent, CoreSampleData data) {
         super(Component.translatable("screen.rockandstone.core_sample_title"));
         this.parent = parent;
         this.data = data;
+
+        // Group stone/deepslate variants of the same ore into a single book entry.
+        Map<String, OreGroup> byKey = new LinkedHashMap<>();
+        int origN = data.ores().size();
+        OreGroup[] origGroup = new OreGroup[origN];
+        for (int i = 0; i < origN; i++) {
+            CoreSampleData.OreEntry e = data.ores().get(i);
+            ResourceLocation id = safeLoc(e.blockId());
+            String key = OreNameNormalizer.normalizeId(id);
+            Block b = e.resolveBlock();
+            OreGroup g = byKey.get(key);
+            if (g == null) {
+                g = new OreGroup(key, id, b, groupedDisplayName(id, b));
+                byKey.put(key, g);
+            } else if (g.id.getPath().startsWith("deepslate_") && !id.getPath().startsWith("deepslate_")) {
+                g.id = id; g.rep = b; g.name = groupedDisplayName(id, b);
+            }
+            g.count += e.count();
+            origGroup[i] = g;
+        }
+
+        List<OreGroup> groups = new ArrayList<>(byKey.values());
+        groups.sort(Comparator.comparingInt((OreGroup g) -> g.count).reversed());
+        int n = groups.size();
+        Map<OreGroup, Integer> groupIdx = new IdentityHashMap<>(n);
         OreColorExtractor ext = new OreColorExtractor(Minecraft.getInstance().getResourceManager());
         var bounds = new DynamicOreRequirements.NoiseBounds(-2, 2, -2, 2, -2, 2, -2, 2, -2, 2);
-        this.filters = new ArrayList<>(data.ores().size());
-        for (CoreSampleData.OreEntry e : data.ores()) {
-            Block b = e.resolveBlock();
-            ResourceLocation id;
-            try { id = RegistryCompat.getLocation(e.blockId()); } catch (RuntimeException ex) { id = RegistryCompat.getLocation(RockAndStone.MOD_ID, "unknown_ore"); }
-            filters.add(new EditableOreFilter(e.blockId(), id, e.displayName(), b, ext.extractColor(b, e.blockId()), null, null, false, bounds));
+        this.filters = new ArrayList<>(n);
+        this.groupCounts = new int[n];
+        for (int i = 0; i < n; i++) {
+            OreGroup g = groups.get(i);
+            groupIdx.put(g, i);
+            groupCounts[i] = g.count;
+            filters.add(new EditableOreFilter(g.key, g.id, g.name, g.rep, ext.extractColor(g.rep, g.key), null, null, false, bounds));
         }
-        int h = Math.max(16, data.maxY() - data.minY()), n = filters.size(), bands = Math.max(1, (h + ChunkOreSample.BAND_SIZE - 1) / ChunkOreSample.BAND_SIZE);
+
+        int h = Math.max(16, data.maxY() - data.minY()), bands = Math.max(1, (h + ChunkOreSample.BAND_SIZE - 1) / ChunkOreSample.BAND_SIZE);
         int[] grid = new int[16 * h * 16], minY = new int[n], maxY = new int[n], surf = new int[256];
         Arrays.fill(grid, -1); Arrays.fill(minY, Integer.MAX_VALUE); Arrays.fill(maxY, Integer.MIN_VALUE); Arrays.fill(surf, data.maxSurfaceY());
         int[][] yBands = new int[n][bands];
         for (int p : data.packedBlocks()) {
-            int ly = (p >>> 8) & 0xFFF, oi = (p >>> 20) & 0xFF;
-            if (oi >= n || ly >= h) continue;
-            grid[(ly * 16 + ((p >>> 4) & 0xF)) * 16 + (p & 0xF)] = oi;
+            int ly = (p >>> 8) & 0xFFF, origIdx = (p >>> 20) & 0xFF;
+            if (origIdx >= origN || ly >= h) continue;
+            int gi = groupIdx.get(origGroup[origIdx]);
+            grid[(ly * 16 + ((p >>> 4) & 0xF)) * 16 + (p & 0xF)] = gi;
             int wy = data.minY() + ly;
-            minY[oi] = Math.min(minY[oi], wy); maxY[oi] = Math.max(maxY[oi], wy);
-            yBands[oi][Mth.clamp(ly / ChunkOreSample.BAND_SIZE, 0, bands - 1)]++;
+            minY[gi] = Math.min(minY[gi], wy); maxY[gi] = Math.max(maxY[gi], wy);
+            yBands[gi][Mth.clamp(ly / ChunkOreSample.BAND_SIZE, 0, bands - 1)]++;
         }
         Map<String, ChunkOreSample.OreStats> stats = new LinkedHashMap<>();
         for (int i = 0; i < n; i++) {
-            int pb = 0, pc = -1, cnt = data.ores().get(i).count();
+            int pb = 0, pc = -1, cnt = groupCounts[i];
             for (int b = 0; b < bands; b++) if (yBands[i][b] > pc) { pc = yBands[i][b]; pb = b; }
             stats.put(filters.get(i).featurePath(), new ChunkOreSample.OreStats(
                     cnt, cnt, minY[i], maxY[i], pc > 0 ? data.minY() + pb * ChunkOreSample.BAND_SIZE + ChunkOreSample.BAND_SIZE / 2 : 0, yBands[i], true));
         }
         this.sample = new ChunkOreSample(new ChunkPos(data.chunkX(), data.chunkZ()), data.minY(), h, data.seaLevel(), new byte[0], grid, surf, 0, 0, 0, 0, 0, false, 1, stats);
+    }
+
+    private static ResourceLocation safeLoc(String id) {
+        try { return RegistryCompat.getLocation(id); } catch (RuntimeException e) { return RegistryCompat.getLocation(RockAndStone.MOD_ID, "unknown_ore"); }
+    }
+
+    private static String groupedDisplayName(ResourceLocation id, Block block) {
+        Block target = block;
+        String path = id.getPath();
+        if (path.startsWith("deepslate_")) {
+            target = BuiltInRegistries.BLOCK.getOptional(RegistryCompat.getLocation(id.getNamespace(), path.substring("deepslate_".length()))).orElse(block);
+        }
+        String name = target.getName().getString();
+        if (name.startsWith("Deepslate ")) name = name.substring("Deepslate ".length());
+        if (name.endsWith(" Ore")) name = name.substring(0, name.length() - 4);
+        return name;
     }
 
     @Override protected void init() { super.init(); leftPos = (width - BOOK_W) / 2; topPos = (height - BOOK_H) / 2; }
@@ -89,15 +144,16 @@ public final class CoreSampleBookScreen extends CompatScreen {
         super.render(g, mx, my, pt);
         GuiCompat.blit(g, BOOK_TEX, leftPos, topPos, 0, 0, BOOK_W, BOOK_H, BOOK_W, BOOK_H);
 
+        int lx0 = leftPos + 43, lx1 = leftPos + 156, rx = leftPos + 177, re = leftPos + 284, hov = hoveredRow(mx, my);
         String lt = Component.translatable("screen.rockandstone.core_sample_title").getString();
-        int lcx = leftPos + 102, ltw = font.width(lt), rx = leftPos + 177, re = leftPos + 284, hov = hoveredRow(mx, my);
-        GuiCompat.drawString(g, font, lt, lcx - ltw / 2, topPos + 35, INK, false);
-        GuiCompat.fill(g, lcx - ltw / 2 - 2, topPos + 45, lcx + ltw / 2 + 2, topPos + 46, RULE);
-        List<Component> tip = viewport.renderBookCutaway(g, font, theme, leftPos + 43, topPos + 49, 119, 138, mx, my, sample, filters, hov);
+        GuiCompat.drawString(g, font, lt, (lx0 + lx1 - font.width(lt)) / 2, topPos + 35, INK, false);
+        GuiCompat.fill(g, lx0, topPos + 45, lx1, topPos + 46, RULE);
+        List<Component> tip = viewport.renderBookCutaway(g, font, theme, lx0, topPos + 49, 119, 138, mx, my, sample, filters, hov, data.sampleYield());
 
-        GuiCompat.drawString(g, font, Component.translatable("screen.rockandstone.sample_findings").getString(), rx, topPos + 35, INK, false);
+        String rt = Component.translatable("screen.rockandstone.sample_findings").getString();
+        GuiCompat.drawString(g, font, rt, (rx + re - font.width(rt)) / 2, topPos + 35, INK, false);
         GuiCompat.fill(g, rx, topPos + 45, re, topPos + 46, RULE);
-        GuiCompat.drawString(g, font, Component.translatable("screen.rockandstone.ore_abundance").getString(), rx, topPos + 50, SUB, false);
+        GuiCompat.drawString(g, font, Component.translatable("screen.rockandstone.sample_yield", data.sampleYield()).getString(), rx, topPos + 50, SUB, false);
 
         listScroll = Mth.clamp(listScroll, 0, Math.max(0, filters.size() * ROW_H - 99));
         PreviewScrollbar.Metrics m = sb();
@@ -110,7 +166,7 @@ public final class CoreSampleBookScreen extends CompatScreen {
             EditableOreFilter f = filters.get(i);
             int tc = f.isVisible() ? INK : MUTED;
             ChunkViewportRenderer.drawOreRow(g, font, lx, ry, rw, ROW_H, 1, f.colorArgb(), f.isVisible(), i == hov,
-                    0x226B5847, 0xAA2B221B, MUTED, f.displayName(), data.ores().get(i).count(), tc, tc, MUTED);
+                    0x226B5847, 0xAA2B221B, MUTED, f.displayName(), groupCounts[i], tc, tc, MUTED);
         }
         GuiCompat.disableScissor(g);
         scrollbar.render(g, theme, m, mx, my);
@@ -138,12 +194,21 @@ public final class CoreSampleBookScreen extends CompatScreen {
     }
     @Override protected boolean onKeyPress(KeyInput in, BooleanSupplier next) {
         if (in.key() == GLFW.GLFW_KEY_F) { onClose(); return true; }
-        if (in.key() == GLFW.GLFW_KEY_E) { Minecraft.getInstance().setScreen(null); return true; }
+        if (in.key() == GLFW.GLFW_KEY_E) {
+            Minecraft mc = Minecraft.getInstance();
+            if (parent instanceof AbstractContainerScreen<?> && mc.player != null) mc.player.closeContainer();
+            mc.setScreen(null);
+            return true;
+        }
         return next.getAsBoolean();
     }
     @Override public void onClose() {
         Minecraft mc = Minecraft.getInstance();
-        mc.setScreen(parent instanceof InventoryScreen && mc.player != null ? new InventoryScreen(mc.player) : parent instanceof AbstractContainerScreen<?> ? null : parent);
+        if (parent instanceof AbstractContainerScreen<?> cs) {
+            mc.setScreen(mc.player != null && mc.player.containerMenu == cs.getMenu() ? parent : null);
+        } else {
+            mc.setScreen(parent);
+        }
     }
     @Override public boolean isPauseScreen() { return false; }
 }

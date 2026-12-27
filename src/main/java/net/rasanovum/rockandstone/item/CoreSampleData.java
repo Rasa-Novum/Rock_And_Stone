@@ -20,7 +20,7 @@ import java.util.*;
 
 public record CoreSampleData(
         int chunkX, int chunkZ, String biomeId, String dimensionId,
-        int minY, int maxY, int seaLevel, int maxSurfaceY,
+        int minY, int maxY, int seaLevel, int maxSurfaceY, int sampleYield,
         List<OreEntry> ores, int[] packedBlocks, VisualSummary visual
 ) {
     private static final String ROOT_KEY = "CoreSample";
@@ -48,18 +48,22 @@ public record CoreSampleData(
     }
 
     @SuppressWarnings("unchecked")
-    public static CoreSampleData scanChunk(ServerLevel level, ChunkPos pos, BlockPos origin) {
+    public static CoreSampleData scanChunk(ServerLevel level, ChunkPos pos, BlockPos origin, int minYield, int maxYield) {
+        String dim = RegistryCompat.keyLocation(level.dimension()).toString();
+        Random chunkRng = new Random(chunkSeed(level.getSeed(), pos.x, pos.z, dim));
+        int lo = Mth.clamp(Math.min(minYield, maxYield), 1, 100);
+        int hi = Mth.clamp(Math.max(minYield, maxYield), 1, 100);
+        int yieldPct = lo == hi ? lo : lo + chunkRng.nextInt(hi - lo + 1);
         int minY = WorldCompat.minBuildHeight(level), maxY = WorldCompat.maxBuildHeight(level), sea = level.getSeaLevel(), surf = sea + 8;
         LevelChunk chunk = WorldCompat.getFullChunk(level, pos.x, pos.z);
         if (chunk != null) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++)
             surf = Math.max(surf, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z));
         surf = Mth.clamp(surf, minY + 16, maxY);
 
-        Map<Block, Integer> counts = new HashMap<>(), tempIdx = new HashMap<>();
+        Map<Block, Integer> tempIdx = new HashMap<>();
         List<Block> order = new ArrayList<>();
         Map<Block, Integer>[] rock = new Map[]{new HashMap<>(), new HashMap<>(), new HashMap<>()};
         Map<Block, Integer>[] fbRock = new Map[]{new HashMap<>(), new HashMap<>(), new HashMap<>()};
-        Map<Block, Integer>[] bandOres = new Map[]{new HashMap<>(), new HashMap<>(), new HashMap<>()};
         int[] raw = new int[1024];
         int rawN = 0;
 
@@ -71,8 +75,7 @@ public record CoreSampleData(
                 for (int sy = 0; sy < 16; sy++) {
                     int ly = (si << 4) + sy, wy = minY + ly;
                     if (ly < 0 || wy >= maxY) continue;
-                    double rel = (wy - minY) / (double) Math.max(3, surf - minY);
-                    int band = rel >= 2.0 / 3.0 ? 0 : (rel >= 1.0 / 3.0 ? 1 : 2);
+                    int band = bandForY(wy, minY, surf);
                     for (int lz = 0; lz < 16; lz++) for (int lx = 0; lx < 16; lx++) {
                         BlockState st = sec.getBlockState(lx, sy, lz);
                         if (st.isAir()) continue;
@@ -80,7 +83,6 @@ public record CoreSampleData(
                         if (isOreBlock(b)) {
                             Integer idx = tempIdx.get(b);
                             if (idx == null) { if (order.size() >= 255) continue; idx = order.size(); tempIdx.put(b, idx); order.add(b); }
-                            counts.merge(b, 1, Integer::sum); bandOres[band].merge(b, 1, Integer::sum);
                             if (rawN == raw.length) raw = Arrays.copyOf(raw, raw.length * 2);
                             raw[rawN++] = ((idx & 0xFF) << 20) | ((ly & 0xFFF) << 8) | ((lz & 0xF) << 4) | (lx & 0xF);
                         } else if (st.canOcclude() && b != Blocks.BEDROCK && st.getFluidState().isEmpty()) {
@@ -92,26 +94,70 @@ public record CoreSampleData(
             }
         }
 
-        List<Block> sorted = new ArrayList<>(order);
+        // Deterministically sample yieldPct% of the ore pool in 4x4x4 spatial cells so veins stay intact.
+        int[] sampled = raw;
+        int sampledN = rawN;
+        if (yieldPct < 100 && rawN > 0) {
+            int keepN = Math.max(1, (int) Math.round(rawN * (yieldPct / 100.0)));
+            Map<Integer, List<Integer>> cells = new TreeMap<>();
+            for (int i = 0; i < rawN; i++) {
+                int p = raw[i], cell = ((((p >>> 8) & 0xFFF) >> 2) << 4) | ((((p >>> 4) & 0xF) >> 2) << 2) | ((p & 0xF) >> 2);
+                cells.computeIfAbsent(cell, k -> new ArrayList<>(8)).add(p);
+            }
+            List<List<Integer>> cellList = new ArrayList<>(cells.values());
+            Collections.shuffle(cellList, chunkRng);
+            sampled = new int[keepN];
+            sampledN = 0;
+            for (List<Integer> cell : cellList) {
+                for (int p : cell) {
+                    sampled[sampledN++] = p;
+                    if (sampledN >= keepN) break;
+                }
+                if (sampledN >= keepN) break;
+            }
+        }
+
+        Map<Block, Integer> counts = new HashMap<>();
+        Map<Block, Integer>[] bandOres = new Map[]{new HashMap<>(), new HashMap<>(), new HashMap<>()};
+        for (int i = 0; i < sampledN; i++) {
+            int p = sampled[i], ly = (p >>> 8) & 0xFFF;
+            Block b = order.get((p >>> 20) & 0xFF);
+            counts.merge(b, 1, Integer::sum);
+            bandOres[bandForY(minY + ly, minY, surf)].merge(b, 1, Integer::sum);
+        }
+
+        List<Block> sorted = new ArrayList<>(counts.keySet());
         sorted.sort(Comparator.comparingInt((Block b) -> counts.getOrDefault(b, 0)).reversed());
         int[] remap = new int[order.size()];
+        Arrays.fill(remap, -1);
         List<OreEntry> entries = new ArrayList<>(sorted.size());
         for (int i = 0; i < sorted.size(); i++) {
             Block b = sorted.get(i);
             remap[tempIdx.get(b)] = i;
             entries.add(new OreEntry(BuiltInRegistries.BLOCK.getKey(b).toString(), counts.get(b)));
         }
-        int outN = Math.min(rawN, 4096);
+        int outN = Math.min(sampledN, 4096);
         int[] packed = new int[outN];
         for (int i = 0; i < outN; i++) {
-            int p = raw[rawN <= 4096 ? i : (int) ((long) i * rawN / outN)];
+            int p = sampled[sampledN <= 4096 ? i : (int) ((long) i * sampledN / outN)];
             packed[i] = (p & 0x000FFFFF) | ((remap[(p >>> 20) & 0xFF] & 0xFF) << 20);
         }
 
         String biome = level.getBiome(origin).unwrapKey().map(k -> RegistryCompat.keyLocation(k).toString()).orElse("minecraft:plains");
-        String dim = RegistryCompat.keyLocation(level.dimension()).toString();
-        return new CoreSampleData(pos.x, pos.z, biome, dim, minY, maxY, sea, surf, entries, packed,
+        return new CoreSampleData(pos.x, pos.z, biome, dim, minY, maxY, sea, surf, yieldPct, entries, packed,
                 new VisualSummary(resolveHostBands(rock, fbRock, dim, minY), allocateBandPockets(bandOres)));
+    }
+
+    private static long chunkSeed(long worldSeed, int cx, int cz, String dim) {
+        long h = worldSeed ^ (cx * 0x9E3779B97F4A7C15L) ^ (cz * 0xBF58476D1CE4E5B9L) ^ (dim.hashCode() * 0x94D049BB133111EBL);
+        h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+        return h ^ (h >>> 31);
+    }
+
+    private static int bandForY(int wy, int minY, int surf) {
+        double rel = (wy - minY) / (double) Math.max(3, surf - minY);
+        return rel >= 2.0 / 3.0 ? 0 : (rel >= 1.0 / 3.0 ? 1 : 2);
     }
 
     private static String[] resolveHostBands(Map<Block, Integer>[] primary, Map<Block, Integer>[] fallback, String dim, int minY) {
@@ -157,6 +203,7 @@ public record CoreSampleData(
         CompoundTag root = ItemCompat.copyCustomData(stack), tag = new CompoundTag();
         tag.putInt("cx", chunkX); tag.putInt("cz", chunkZ); tag.putString("biome", biomeId); tag.putString("dim", dimensionId);
         tag.putInt("minY", minY); tag.putInt("maxY", maxY); tag.putInt("sea", seaLevel); tag.putInt("surf", maxSurfaceY);
+        tag.putInt("yield", sampleYield);
         putStrings(tag, "palette", ores.stream().map(OreEntry::blockId).toArray(String[]::new));
         tag.putIntArray("counts", ores.stream().mapToInt(OreEntry::count).toArray());
         tag.putIntArray("blocks", packedBlocks);
@@ -199,6 +246,6 @@ public record CoreSampleData(
         return new CoreSampleData(NbtCompat.getInt(tag, "cx", 0), NbtCompat.getInt(tag, "cz", 0),
                 NbtCompat.getString(tag, "biome", "minecraft:plains"), NbtCompat.getString(tag, "dim", "minecraft:overworld"),
                 NbtCompat.getInt(tag, "minY", -64), NbtCompat.getInt(tag, "maxY", 320), sea, NbtCompat.getInt(tag, "surf", Math.max(sea + 8, 96)),
-                entries, NbtCompat.getIntArray(tag, "blocks"), parseVisual(tag));
+                Mth.clamp(NbtCompat.getInt(tag, "yield", NbtCompat.getInt(tag, "acc", 100)), 1, 100), entries, NbtCompat.getIntArray(tag, "blocks"), parseVisual(tag));
     }
 }

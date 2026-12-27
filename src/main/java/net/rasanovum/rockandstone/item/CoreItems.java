@@ -9,7 +9,7 @@ import net.minecraft.world.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
-import net.rasanovum.rockandstone.RockAndStone;
+import net.rasanovum.rockandstone.*;
 import net.rasanovum.rockandstone.client.CoreSampleClient;
 import net.rasanovum.rosetta.util.WorldCompat;
 import org.jetbrains.annotations.Nullable;
@@ -29,23 +29,29 @@ public final class CoreItems {
 
     public static final class Drill extends TooltipItem {
         public Drill(Properties props) { super(props); }
+
         @Override public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
             ItemStack held = player.getItemInHand(hand);
             if (!level.isClientSide && level instanceof ServerLevel sl) {
                 BlockPos pos = player.blockPosition();
                 ItemStack sample = new ItemStack(RockAndStone.CORE_SAMPLE.get());
-                CoreSampleData.scanChunk(sl, WorldCompat.chunkPosFromBlockPos(pos), pos).write(sample);
+                CoreSampleData.scanChunk(sl, WorldCompat.chunkPosFromBlockPos(pos), pos,
+                        RockAndStoneConfig.coreDrillMinYield, RockAndStoneConfig.coreDrillMaxYield).write(sample);
                 if (!player.getInventory().add(sample)) player.drop(sample, false);
                 sl.playSound(null, pos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundSource.PLAYERS, 0.8f, 1.05f);
                 player.getCooldowns().addCooldown(this, 20);
             }
             return InteractionResultHolder.sidedSuccess(held, level.isClientSide);
         }
-        @Override void addTooltip(ItemStack s, List<Component> t) { t.add(Component.translatable("tooltip.rockandstone.core_drill.use").withStyle(ChatFormatting.GRAY)); }
+
+        @Override void addTooltip(ItemStack s, List<Component> t) {
+            t.add(Component.translatable("tooltip.rockandstone.core_drill.use").withStyle(ChatFormatting.GRAY));
+        }
     }
 
     public static final class Sample extends TooltipItem {
         public Sample(Properties props) { super(props); }
+
         @Override public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
             ItemStack stack = player.getItemInHand(hand);
             CoreSampleData data = CoreSampleData.read(stack);
@@ -53,11 +59,13 @@ public final class CoreItems {
             if (level.isClientSide) CoreSampleClient.openBook(data);
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
+
         @Override void addTooltip(ItemStack s, List<Component> t) {
             CoreSampleData d = CoreSampleData.read(s);
             if (d == null) { t.add(Component.translatable("tooltip.rockandstone.core_sample.empty").withStyle(ChatFormatting.DARK_GRAY)); return; }
             t.add(CoreSampleClient.formatLocation(d).copy().withStyle(ChatFormatting.GRAY));
             t.add(Component.translatable("tooltip.rockandstone.core_sample.biome", CoreSampleClient.formatId("biome", d.biomeId())).withStyle(ChatFormatting.DARK_AQUA));
+            t.add(Component.translatable("tooltip.rockandstone.core_sample.yield", d.sampleYield()).withStyle(ChatFormatting.AQUA));
             t.add(Component.translatable("tooltip.rockandstone.core_sample.inspect").withStyle(ChatFormatting.GOLD));
         }
     }

@@ -14,6 +14,9 @@ public class RockAndStoneConfig extends MidnightConfig {
     @Entry public static boolean doLargeOreDepositsTerrainFiltering = false;
     @Entry public static boolean invertPreviewCamera = false;
     @Entry public static PreviewRenderStyle previewRenderStyle = PreviewRenderStyle.BILLBOARD;
+    @Entry(min = 1, max = 100, isSlider = true) public static int coreDrillMinYield = 20;
+    @Entry(min = 1, max = 100, isSlider = true) public static int coreDrillMaxYield = 40;
+    @Entry(min = 1, max = 100, isSlider = true) public static int coreSampleDetailYield = 70;
     //? if <1.21 {
     /*@Hidden
     *///?} else {
