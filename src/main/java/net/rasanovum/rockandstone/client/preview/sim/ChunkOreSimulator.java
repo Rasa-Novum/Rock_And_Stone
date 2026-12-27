@@ -54,6 +54,13 @@ public final class ChunkOreSimulator {
     private final int height;
     private final int seaLevel;
     private final LevelHeightAccessor heightAccessor;
+    private final Map<ChunkPos, CachedTerrain> terrainCache = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<ChunkPos, CachedTerrain> e) { return size() > 64; }
+    };
+    private final Map<ChunkPos, WorldGenLevel> proxyCache = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<ChunkPos, WorldGenLevel> e) { return size() > 64; }
+    };
+    private final int[] scratchOreGrid;
 
     public ChunkOreSimulator(RegistryAccess registryAccess, ChunkGenerator chunkGenerator, long seed) {
         this.chunkGenerator = chunkGenerator;
@@ -71,6 +78,7 @@ public final class ChunkOreSimulator {
             noiseSettings = settingsReg.getOrThrow(NoiseGeneratorSettings.OVERWORLD);
         }
         this.randomState = RandomState.create(noiseSettings, registryAccess.lookupOrThrow(Registries.NOISE), seed);
+        this.scratchOreGrid = new int[16 * height * 16];
     }
 
     public RandomState randomState() { return randomState; }
@@ -88,24 +96,30 @@ public final class ChunkOreSimulator {
             double erosion,
             double continentalness,
             double pv,
-            boolean syntheticClimate
+            boolean syntheticClimate,
+            boolean detailed
     ) {}
 
     public CachedTerrain buildBaseTerrain(ChunkPos chunkPos, boolean syntheticClimate) {
+        return buildBaseTerrain(chunkPos, syntheticClimate, true);
+    }
+
+    public synchronized CachedTerrain buildBaseTerrain(ChunkPos chunkPos, boolean syntheticClimate, boolean detailed) {
+        if (!syntheticClimate) {
+            CachedTerrain cached = terrainCache.get(chunkPos);
+            if (cached != null && (!detailed || cached.detailed())) return cached;
+        }
         int[] surfaceHeights = new int[256];
         byte[] terrain = new byte[16 * height * 16];
 
         int baseX = chunkPos.getMinBlockX();
         int baseZ = chunkPos.getMinBlockZ();
+        int[] coords = detailed ? new int[]{0, 4, 8, 12, 15} : new int[]{0, 8, 15};
+        int[][] grid = sampleHeightGrid(baseX, baseZ, coords, syntheticClimate);
 
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
-                int wx = baseX + lx;
-                int wz = baseZ + lz;
-                int surfaceY = syntheticClimate
-                        ? Math.max(seaLevel + 4, minY + 128)
-                        : chunkGenerator.getBaseHeight(wx, wz, Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState);
-                surfaceY = Mth.clamp(surfaceY, minY + 5, minY + height - 1);
+                int surfaceY = interpGrid(grid, coords, lx, lz);
                 surfaceHeights[lz * 16 + lx] = surfaceY;
 
                 for (int ly = 0; ly < height; ly++) {
@@ -136,7 +150,37 @@ public final class ChunkOreSimulator {
         double w = router.ridges().compute(center);
         double pv = 1.0 - Math.abs(3.0 * Math.abs(w) - 2.0);
 
-        return new CachedTerrain(chunkPos, terrain, surfaceHeights, t, h, e, c, pv, syntheticClimate);
+        CachedTerrain built = new CachedTerrain(chunkPos, terrain, surfaceHeights, t, h, e, c, pv, syntheticClimate, detailed);
+        if (!syntheticClimate) {
+            terrainCache.put(chunkPos, built);
+            proxyCache.remove(chunkPos);
+        }
+        return built;
+    }
+
+    private int[][] sampleHeightGrid(int baseX, int baseZ, int[] coords, boolean synthetic) {
+        int n = coords.length;
+        int[][] g = new int[n][n];
+        int flat = Mth.clamp(Math.max(seaLevel + 4, minY + 128), minY + 5, minY + height - 1);
+        for (int gz = 0; gz < n; gz++) {
+            for (int gx = 0; gx < n; gx++) {
+                g[gz][gx] = synthetic ? flat : Mth.clamp(
+                        chunkGenerator.getBaseHeight(baseX + coords[gx], baseZ + coords[gz], Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState),
+                        minY + 5, minY + height - 1);
+            }
+        }
+        return g;
+    }
+
+    private int interpGrid(int[][] g, int[] coords, int lx, int lz) {
+        int gx = 0, gz = 0;
+        while (gx + 1 < coords.length - 1 && lx > coords[gx + 1]) gx++;
+        while (gz + 1 < coords.length - 1 && lz > coords[gz + 1]) gz++;
+        double tx = (lx - coords[gx]) / (double) (coords[gx + 1] - coords[gx]);
+        double tz = (lz - coords[gz]) / (double) (coords[gz + 1] - coords[gz]);
+        double top = Mth.lerp(tx, g[gz][gx], g[gz][gx + 1]);
+        double bot = Mth.lerp(tx, g[gz + 1][gx], g[gz + 1][gx + 1]);
+        return Mth.clamp((int) Math.round(Mth.lerp(tz, top, bot)), minY + 5, minY + height - 1);
     }
 
     public ChunkOreSample simulate(
@@ -163,17 +207,15 @@ public final class ChunkOreSimulator {
         }
 
         int totalSampled = 1;
+        int[] extraCounts = new int[filters.size()], dummyMin = new int[filters.size()], dummyMax = new int[filters.size()];
+        int[][] dummyBands = new int[filters.size()][bandCount];
         for (CachedTerrain extra : sampleTerrains) {
             if (extra.chunkPos().equals(primaryTerrain.chunkPos())) {
                 continue;
             }
-            int[] extraCounts = new int[filters.size()];
-            int[] dummyMin = new int[filters.size()];
-            int[] dummyMax = new int[filters.size()];
-            int[][] dummyBands = new int[filters.size()][bandCount];
-            int[] scratchGrid = new int[16 * height * 16];
-            Arrays.fill(scratchGrid, -1);
-            simulateIntoGrid(extra, filters, scratchGrid, extraCounts, dummyMin, dummyMax, dummyBands);
+            Arrays.fill(extraCounts, 0);
+            Arrays.fill(scratchOreGrid, -1);
+            simulateIntoGrid(extra, filters, scratchOreGrid, extraCounts, dummyMin, dummyMax, dummyBands);
             for (int i = 0; i < filters.size(); i++) {
                 totalCounts[i] += extraCounts[i];
             }
@@ -238,7 +280,7 @@ public final class ChunkOreSimulator {
             int[] maxFoundY,
             int[][] yBands
     ) {
-        WorldGenLevel proxyLevel = createPreviewWorldGenLevel(terrain, randomState.router());
+        WorldGenLevel proxyLevel = proxyCache.computeIfAbsent(terrain.chunkPos(), cp -> createPreviewWorldGenLevel(terrain, randomState.router()));
         PlacementContext placementContext = new PlacementContext(proxyLevel, chunkGenerator, Optional.empty());
         int baseX = terrain.chunkPos().getMinBlockX();
         int baseZ = terrain.chunkPos().getMinBlockZ();
@@ -301,16 +343,25 @@ public final class ChunkOreSimulator {
         }
     }
 
-    private static boolean matchesAtPos(NoiseRouter router, BlockPos pos, EditableOreFilter filter) {
-        return NoiseFilterPlacementModifier.matches(
-                router,
-                pos,
-                filter.minTemp(), filter.maxTemp(),
-                filter.minHum(), filter.maxHum(),
-                filter.minEro(), filter.maxEro(),
-                filter.minCon(), filter.maxCon(),
-                filter.minRid(), filter.maxRid()
-        );
+    private static boolean matchesAtPos(NoiseRouter router, BlockPos pos, EditableOreFilter f) {
+        DensityFunction.SinglePointContext pt = new DensityFunction.SinglePointContext(pos.getX(), pos.getY(), pos.getZ());
+        if (f.minTemp() > EditableOreFilter.DEFAULT_MIN || f.maxTemp() < EditableOreFilter.DEFAULT_MAX) {
+            double v = router.temperature().compute(pt); if (v < f.minTemp() || v > f.maxTemp()) return false;
+        }
+        if (f.minHum() > EditableOreFilter.DEFAULT_MIN || f.maxHum() < EditableOreFilter.DEFAULT_MAX) {
+            double v = router.vegetation().compute(pt); if (v < f.minHum() || v > f.maxHum()) return false;
+        }
+        if (f.minEro() > EditableOreFilter.DEFAULT_MIN || f.maxEro() < EditableOreFilter.DEFAULT_MAX) {
+            double v = router.erosion().compute(pt); if (v < f.minEro() || v > f.maxEro()) return false;
+        }
+        if (f.minCon() > EditableOreFilter.DEFAULT_MIN || f.maxCon() < EditableOreFilter.DEFAULT_MAX) {
+            double v = router.continents().compute(pt); if (v < f.minCon() || v > f.maxCon()) return false;
+        }
+        if (f.minRid() > EditableOreFilter.DEFAULT_MIN || f.maxRid() < EditableOreFilter.DEFAULT_MAX) {
+            double v = 1.0 - Math.abs(3.0 * Math.abs(router.ridges().compute(pt)) - 2.0);
+            if (v < f.minRid() || v > f.maxRid()) return false;
+        }
+        return true;
     }
 
     private static int resolveVeinSize(EditableOreFilter filter) {

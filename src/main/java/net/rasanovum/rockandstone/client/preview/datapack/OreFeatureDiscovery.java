@@ -51,6 +51,7 @@ public final class OreFeatureDiscovery {
         Registry<Biome> biomes = registryAccess.registryOrThrow(Registries.BIOME);
 
         Map<String, JsonObject> rawJsonByPath = readRawFilterJsons(resourceManager);
+        OreColorExtractor colorExtractor = new OreColorExtractor(resourceManager);
         Map<String, EditableOreFilter> result = new LinkedHashMap<>();
         Set<ResourceLocation> coveredTargets = new HashSet<>();
 
@@ -72,7 +73,7 @@ public final class OreFeatureDiscovery {
             PlacedFeature placed = entry.getValue();
             NoiseBounds bounds = extractBounds(placed).orElse(UNCONSTRAINED);
             Block repBlock = resolveRepresentativeBlock(placed);
-            int color = pickOreColor(repBlock, path);
+            int color = colorExtractor.extractColor(repBlock, path);
             String label = formatDisplayName(targetId.get(), repBlock);
             JsonObject rawJson = rawJsonByPath.getOrDefault(path, readBundledFilterJson(path));
 
@@ -127,7 +128,7 @@ public final class OreFeatureDiscovery {
                 continue;
             }
             Block repBlock = resolveRepresentativeBlock(placed);
-            int color = pickOreColor(repBlock, targetId.getPath());
+            int color = colorExtractor.extractColor(repBlock, targetId.getPath());
             String label = formatDisplayName(targetId, repBlock);
 
             result.put(path, new EditableOreFilter(
@@ -219,35 +220,8 @@ public final class OreFeatureDiscovery {
         return name;
     }
 
-    public static int pickOreColor(Block block, String keyHint) {
-        String combined = (BuiltInRegistries.BLOCK.getKey(block).getPath() + "_" + keyHint).toLowerCase(Locale.ROOT);
-        if (combined.contains("coal")) return 0xFF2B2B30;
-        if (combined.contains("iron")) return 0xFFD8AF93;
-        if (combined.contains("copper")) return 0xFFE77C56;
-        if (combined.contains("gold")) return 0xFFFCEE4B;
-        if (combined.contains("redstone")) return 0xFFFF2A2A;
-        if (combined.contains("lapis")) return 0xFF2E5CE6;
-        if (combined.contains("diamond")) return 0xFF4AEDD9;
-        if (combined.contains("emerald")) return 0xFF17DD62;
-        if (combined.contains("zinc")) return 0xFFA7C4B5;
-        if (combined.contains("tin")) return 0xFFC5D5E0;
-        if (combined.contains("silver")) return 0xFFE3ECFA;
-        if (combined.contains("lead")) return 0xFF6B6A8E;
-        if (combined.contains("nickel")) return 0xFFD3C899;
-        if (combined.contains("uranium")) return 0xFF7BE83A;
-        if (combined.contains("quartz")) return 0xFFF0EAE1;
-        if (combined.contains("ruby")) return 0xFFD92B5A;
-        if (combined.contains("sapphire")) return 0xFF3378FF;
-
-        int mapColor = block.defaultMapColor().col;
-        if (mapColor != 0) {
-            return 0xFF000000 | mapColor;
-        }
-        int hash = combined.hashCode();
-        int r = 100 + Math.abs(hash & 0x7F);
-        int g = 100 + Math.abs((hash >> 8) & 0x7F);
-        int b = 100 + Math.abs((hash >> 16) & 0x7F);
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    public static int pickOreColor(Block block, String keyHint, ResourceManager resourceManager) {
+        return new OreColorExtractor(resourceManager).extractColor(block, keyHint);
     }
 
     private static Map<String, JsonObject> readRawFilterJsons(ResourceManager resourceManager) {

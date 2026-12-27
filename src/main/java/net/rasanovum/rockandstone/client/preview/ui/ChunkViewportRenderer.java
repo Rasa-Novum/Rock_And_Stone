@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.client.preview.model.ChunkOreSample;
 import net.rasanovum.rockandstone.client.preview.model.EditableOreFilter;
 import net.rasanovum.rosetta.client.gui.GuiCompat;
@@ -34,6 +35,10 @@ public final class ChunkViewportRenderer {
     private float yaw = DEFAULT_YAW;
     private float pitch = DEFAULT_PITCH;
     private float zoom = DEFAULT_ZOOM;
+    private float panWorldY = 0.0f;
+    private float lastScale = 4.0f;
+    private float lastHalfSpanY = 80.0f;
+    private final ClumpBillboardOreRenderer clumpRenderer = new ClumpBillboardOreRenderer();
 
     private final List<OreToggleHitbox> oreHitboxes = new ArrayList<>();
     private final List<GoldDrop> goldDrops = new ArrayList<>();
@@ -69,11 +74,18 @@ public final class ChunkViewportRenderer {
         this.yaw = DEFAULT_YAW;
         this.pitch = DEFAULT_PITCH;
         this.zoom = DEFAULT_ZOOM;
+        this.panWorldY = 0.0f;
     }
 
     public void onDrag(double dragX, double dragY) {
-        yaw = (yaw + (float) dragX * 0.75f) % 360.0f;
-        pitch = Mth.clamp(pitch + (float) dragY * 0.55f, -70.0f, 70.0f);
+        float dir = RockAndStoneConfig.invertPreviewCamera ? -1.0f : 1.0f;
+        yaw = (yaw - (float) dragX * 0.75f * dir) % 360.0f;
+        pitch = Mth.clamp(pitch + (float) dragY * 0.55f * dir, -70.0f, 70.0f);
+    }
+
+    public void onPanY(double dragY) {
+        float cosP = Math.max(0.25f, Mth.cos((float) Math.toRadians(pitch)));
+        panWorldY = Mth.clamp(panWorldY + (float) (dragY / Math.max(0.25f, lastScale * 0.34f * cosP)), -lastHalfSpanY, lastHalfSpanY);
     }
 
     public void onScroll(double delta) {
@@ -154,24 +166,7 @@ public final class ChunkViewportRenderer {
 
         int barH = bottomBarHeight(width);
         int barY = y + height - barH;
-
-        if (loading || sample == null || sample.syntheticClimate()) {
-            String message = loading
-                    ? "Sampling representative biome chunk..."
-                    : (sample != null && sample.syntheticClimate()
-                            ? "Biome not found within 12,800 blocks on this seed (click Regenerate to search further)"
-                            : "Select a biome to preview ores");
-            GuiCompat.drawCenteredString(
-                    graphics,
-                    font,
-                    message,
-                    x + width / 2,
-                    y + (height - barH) / 2 - 4,
-                    theme.textMuted
-            );
-            renderBottomBarFrame(graphics, font, theme, x, barY, width, barH, mouseX, mouseY, null);
-            return null;
-        }
+        ChunkOreSample displaySample = (sample != null && !sample.syntheticClimate()) ? sample : null;
 
         int contentH = Math.max(40, height - barH - INNER_PAD * 2);
         int contentX = x + INNER_PAD;
@@ -185,21 +180,22 @@ public final class ChunkViewportRenderer {
         GuiCompat.enableScissor(graphics, x + 1, y + 1, x + width - 1, barY);
 
         if (totalsW > 0) {
-            renderOreAmountsPanel(graphics, font, theme, contentX, contentY, totalsW, contentH, mouseX, mouseY, sample, filters, highlightedFilterIndex);
+            renderOreAmountsPanel(graphics, font, theme, contentX, contentY, totalsW, contentH, mouseX, mouseY, displaySample, filters, highlightedFilterIndex, loading);
         }
 
         List<Component> tooltip = renderCutaway3D(
                 graphics, font, theme,
                 canvasX, contentY, canvasW, contentH,
                 mouseX, mouseY,
-                sample, filters, highlightedFilterIndex
+                displaySample, filters, highlightedFilterIndex,
+                sample != null && sample.syntheticClimate() && !loading
         );
 
         renderGoldRain(graphics, canvasX, contentY, canvasW, contentH);
 
         GuiCompat.disableScissor(graphics);
 
-        List<Component> barTooltip = renderBottomBarFrame(graphics, font, theme, x, barY, width, barH, mouseX, mouseY, sample);
+        List<Component> barTooltip = renderBottomBarFrame(graphics, font, theme, x, barY, width, barH, mouseX, mouseY, displaySample);
         return barTooltip != null ? barTooltip : tooltip;
     }
 
@@ -270,9 +266,10 @@ public final class ChunkViewportRenderer {
             OrePreviewTheme theme,
             int x, int y, int width, int height,
             int mouseX, int mouseY,
-            ChunkOreSample sample,
+            @Nullable ChunkOreSample sample,
             List<EditableOreFilter> filters,
-            int highlightedFilterIndex
+            int highlightedFilterIndex,
+            boolean loading
     ) {
         GuiCompat.fill(graphics, x, y, x + width, y + height, theme.subPanelBackground);
         GuiCompat.renderOutline(graphics, x, y, width, height, theme.subPanelBorder);
@@ -281,7 +278,7 @@ public final class ChunkViewportRenderer {
 
         Map<String, OreTotalGroup> grouped = new LinkedHashMap<>();
 
-        for (int i = 0; i < filters.size(); i++) {
+        for (int i = 0; sample != null && i < filters.size(); i++) {
             EditableOreFilter f = filters.get(i);
             ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
             if (st == null || st.blockCount() <= 0) continue;
@@ -309,7 +306,9 @@ public final class ChunkViewportRenderer {
         int maxY = y + height - btnAreaH - 2;
 
         if (rows.isEmpty()) {
-            GuiCompat.drawString(graphics, font, "No ores", x + INNER_PAD, curY + 2, theme.textMuted, false);
+            if (!loading && sample != null) {
+                GuiCompat.drawString(graphics, font, "No ores", x + INNER_PAD, curY + 2, theme.textMuted, false);
+            }
         } else {
             for (OreTotalGroup row : rows) {
                 int rowH = 14;
@@ -389,20 +388,27 @@ public final class ChunkViewportRenderer {
             OrePreviewTheme theme,
             int x, int y, int width, int height,
             int mouseX, int mouseY,
-            ChunkOreSample sample,
+            @Nullable ChunkOreSample sample,
             List<EditableOreFilter> filters,
-            int highlightedFilterIndex
+            int highlightedFilterIndex,
+            boolean biomeNotFound
     ) {
-        int maxSurface = sample.seaLevel() + 8;
-        for (int lz = 0; lz < 16; lz++) {
-            for (int lx = 0; lx < 16; lx++) {
-                maxSurface = Math.max(maxSurface, sample.surfaceHeightAt(lx, lz));
+        int seaLevel = sample != null ? sample.seaLevel() : 63;
+        int viewMinY = sample != null ? sample.minY() : -64;
+        int viewMaxY = 96;
+        if (sample != null) {
+            int maxSurface = seaLevel + 8;
+            for (int lz = 0; lz < 16; lz++) {
+                for (int lx = 0; lx < 16; lx++) {
+                    maxSurface = Math.max(maxSurface, sample.surfaceHeightAt(lx, lz));
+                }
             }
+            viewMaxY = Math.min(sample.maxY(), Math.max(96, maxSurface + 4));
         }
-        int viewMinY = sample.minY();
-        int viewMaxY = Math.min(sample.maxY(), Math.max(96, maxSurface + 4));
-        float midY = (viewMinY + viewMaxY) * 0.5f;
         float spanY = Math.max(16.0f, viewMaxY - viewMinY);
+        this.lastHalfSpanY = spanY * 0.5f;
+        this.panWorldY = Mth.clamp(this.panWorldY, -lastHalfSpanY, lastHalfSpanY);
+        float midY = (viewMinY + viewMaxY) * 0.5f + this.panWorldY;
 
         float radYaw = (float) Math.toRadians(yaw);
         float radPitch = (float) Math.toRadians(pitch);
@@ -414,6 +420,7 @@ public final class ChunkViewportRenderer {
         float ySquash = 0.34f;
         float worldSpanH = spanY * ySquash + 14.0f;
         float scale = Math.min(width / 26.0f, (height - 20.0f) / worldSpanH) * zoom;
+        this.lastScale = scale;
         float cx = x + width * 0.5f;
         float cy = y + height * 0.52f;
 
@@ -427,13 +434,66 @@ public final class ChunkViewportRenderer {
 
         Map<Long, Integer> backWireframe = new LinkedHashMap<>(1024);
         Map<Long, Integer> frontWireframe = new LinkedHashMap<>(1024);
-        collectWireframePixels(backWireframe, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+        collectWireframePixels(backWireframe, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, seaLevel,
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, false);
-        collectWireframePixels(frontWireframe, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+        collectWireframePixels(frontWireframe, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, seaLevel,
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
         backWireframe.keySet().removeAll(frontWireframe.keySet());
 
         flushWireframePixels(graphics, backWireframe);
+
+        OreHover hovered = null;
+        if (sample != null) {
+            if (RockAndStoneConfig.previewRenderStyle == RockAndStoneConfig.PreviewRenderStyle.VOXEL) {
+                hovered = renderVoxels(graphics, sample, filters, highlightedFilterIndex, mouseX, mouseY,
+                        cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ);
+            } else {
+                hovered = clumpRenderer.render(graphics, sample, filters, highlightedFilterIndex, mouseX, mouseY,
+                        cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, cosY, sinY, cosP, sinP);
+            }
+        }
+
+        flushWireframePixels(graphics, frontWireframe);
+
+        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, theme.markerMinY);
+        if (0 > viewMinY && 0 < viewMaxY) {
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y = 0", theme.markerY0);
+        }
+        if (seaLevel > viewMinY && seaLevel < viewMaxY) {
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, seaLevel, cosY, sinY, cosP, sinP, "Sea = " + seaLevel, theme.markerSea);
+        }
+        if (biomeNotFound) {
+            GuiCompat.drawCenteredString(graphics, font, "Biome not found nearby (click Regenerate)", x + width / 2, y + height / 2 - 4, theme.textMuted);
+        }
+
+        if (hovered != null && sample != null) {
+            EditableOreFilter f = filters.get(hovered.oreIndex);
+            ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
+            List<Component> tip = new ArrayList<>();
+            String yInfo = hovered.minY == hovered.maxY ? ("Y = " + hovered.minY) : ("Y = " + hovered.minY + ".." + hovered.maxY);
+            String title = hovered.clumpCount != null
+                    ? f.displayName() + " (" + hovered.clumpCount + (hovered.clumpCount == 1 ? " block, " : " blocks, ") + yInfo + ")"
+                    : f.displayName() + " (" + yInfo + ")";
+            int titleRgb = readableTooltipRgb(f.colorArgb());
+            tip.add(Component.literal(title).withStyle(s -> s.withColor(titleRgb)));
+            if (st != null) {
+                tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));
+                if (st.blockCount() > 0) {
+                    tip.add(Component.literal("Y Range: " + st.minFoundY() + ".." + st.maxFoundY() + " (Peak Y = " + st.peakY() + ")"));
+                }
+            }
+            return tip;
+        }
+        return null;
+    }
+
+    private @Nullable OreHover renderVoxels(
+            GuiGraphics graphics, ChunkOreSample sample, List<EditableOreFilter> filters,
+            int highlightedFilterIndex, int mouseX, int mouseY,
+            float cx, float cy, float scale, float ySquash, float midY, int viewMinY, int viewMaxY,
+            float cosY, float sinY, float cosP, float sinP,
+            boolean showPosX, boolean showPosY, boolean showPosZ
+    ) {
 
         List<GridCube> cubes = new ArrayList<>(512);
         for (int ly = 0; ly < sample.height(); ly++) {
@@ -529,32 +589,7 @@ public final class ChunkViewportRenderer {
         }
 
         GuiCompat.flush(graphics);
-
-        flushWireframePixels(graphics, frontWireframe);
-
-        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, theme.markerMinY);
-        if (0 > viewMinY && 0 < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y = 0", theme.markerY0);
-        }
-        if (sample.seaLevel() > viewMinY && sample.seaLevel() < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea = " + sample.seaLevel(), theme.markerSea);
-        }
-
-        if (hovered != null) {
-            EditableOreFilter f = filters.get(hovered.oreIndex);
-            ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
-            List<Component> tip = new ArrayList<>();
-            tip.add(Component.literal(f.displayName() + " (Y = " + hovered.wy + ")")
-                    .withStyle(s -> s.withColor(f.colorArgb() & 0xFFFFFF)));
-            if (st != null) {
-                tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));
-                if (st.blockCount() > 0) {
-                    tip.add(Component.literal("Y Range: " + st.minFoundY() + ".." + st.maxFoundY() + " (Peak Y = " + st.peakY() + ")"));
-                }
-            }
-            return tip;
-        }
-        return null;
+        return hovered == null ? null : new OreHover(hovered.oreIndex, null, hovered.wy, hovered.wy);
     }
 
     private void collectWireframePixels(
@@ -614,14 +649,16 @@ public final class ChunkViewportRenderer {
     }
 
     private static void plotLine(Map<Long, Integer> pixels, int x0, int y0, int x1, int y1, int color) {
-        int dx = Math.abs(x1 - x0);
-        int dy = Math.abs(y1 - y0);
-        int steps = Math.max(1, Math.max(dx, dy));
-        for (int i = 0; i <= steps; i++) {
-            int px = x0 + (x1 - x0) * i / steps;
-            int py = y0 + (y1 - y0) * i / steps;
-            long key = (((long) px) << 32) | (py & 0xFFFFFFFFL);
-            pixels.put(key, color);
+        if (x0 > x1 || (x0 == x1 && y0 > y1)) {
+            int tx = x0; x0 = x1; x1 = tx; int ty = y0; y0 = y1; y1 = ty;
+        }
+        int dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx - dy;
+        for (int x = x0, y = y0; ; ) {
+            pixels.put((((long) x) << 32) | (y & 0xFFFFFFFFL), color);
+            if (x == x1 && y == y1) break;
+            int e2 = err << 1;
+            if (e2 > -dy) { err -= dy; x += sx; }
+            if (e2 < dx) { err += dx; y += sy; }
         }
     }
 
@@ -713,7 +750,7 @@ public final class ChunkViewportRenderer {
         return new int[]{Math.round(cx + x1 * scale), Math.round(cy - y2 * scale)};
     }
 
-    private static int dimColor(int argb, float factor) {
+    static int dimColor(int argb, float factor) {
         int a = (argb >>> 24) & 0xFF;
         int r = Math.round(((argb >>> 16) & 0xFF) * factor);
         int g = Math.round(((argb >>> 8) & 0xFF) * factor);
@@ -721,12 +758,29 @@ public final class ChunkViewportRenderer {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private static int brightenColor(int argb, float factor) {
+    static int brightenColor(int argb, float factor) {
         int a = (argb >>> 24) & 0xFF;
         int r = Math.min(255, Math.round(((argb >>> 16) & 0xFF) * factor));
         int g = Math.min(255, Math.round(((argb >>> 8) & 0xFF) * factor));
         int b = Math.min(255, Math.round((argb & 0xFF) * factor));
         return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static int readableTooltipRgb(int argb) {
+        double r = (argb >>> 16) & 0xFF, g = (argb >>> 8) & 0xFF, b = argb & 0xFF;
+        double luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (luma >= 155.0) return argb & 0xFFFFFF;
+        double max = Math.max(r, Math.max(g, b));
+        if (max > 1.0 && luma > 1.0) {
+            double s = Math.min(255.0 / max, 155.0 / luma);
+            r *= s; g *= s; b *= s;
+            luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+        if (luma < 155.0) {
+            double t = (155.0 - luma) / Math.max(1.0, 240.0 - luma);
+            r += (240.0 - r) * t; g += (240.0 - g) * t; b += (240.0 - b) * t;
+        }
+        return (Mth.clamp((int) Math.round(r), 0, 255) << 16) | (Mth.clamp((int) Math.round(g), 0, 255) << 8) | Mth.clamp((int) Math.round(b), 0, 255);
     }
 
     private void renderGoldRain(GuiGraphics graphics, int x, int y, int width, int height) {
@@ -764,6 +818,7 @@ public final class ChunkViewportRenderer {
         }
     }
 
+    record OreHover(int oreIndex, @Nullable Integer clumpCount, int minY, int maxY) {}
     private record GridCube(int lx, int wy, int lz, float depth, int oreIndex) {}
 
     private static final class GoldDrop {

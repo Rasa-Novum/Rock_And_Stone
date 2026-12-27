@@ -67,9 +67,11 @@ public final class OrePreviewScreen extends CompatScreen {
     private final OrePreviewTheme theme;
     private final ChunkViewportRenderer viewport = new ChunkViewportRenderer();
     private final AtomicInteger searchGeneration = new AtomicInteger();
+    private final Object simulatorLock = new Object();
 
     private RegistryAccess registryAccess;
     private ChunkOreSimulator simulator;
+    private BiomeChunkFinder biomeFinder;
     private final List<ResourceKey<Biome>> overworldBiomes = new ArrayList<>();
     private final List<EditableOreFilter> filters = new ArrayList<>();
 
@@ -94,6 +96,9 @@ public final class OrePreviewScreen extends CompatScreen {
     private int listTopY, listBottomY;
     private int resetBtnX, resetBtnY, resetBtnW, resetBtnH;
     private boolean draggingViewport = false;
+    private boolean panningViewport = false;
+    private final PreviewScrollbar biomeScrollbar = new PreviewScrollbar(14);
+    private final PreviewScrollbar oreScrollbar = new PreviewScrollbar(16);
 
     private @Nullable DatapackFilterIO.DatapackEntry activeDatapack;
     private @Nullable String statusMessage;
@@ -137,6 +142,7 @@ public final class OrePreviewScreen extends CompatScreen {
         long seed = ctx.options().seed();
 
         this.simulator = new ChunkOreSimulator(registryAccess, overworldGen, seed);
+        this.biomeFinder = new BiomeChunkFinder(overworldGen.getBiomeSource(), simulator.randomState());
 
         this.overworldBiomes.clear();
         Registry<Biome> biomeReg = registryAccess.registryOrThrow(Registries.BIOME);
@@ -357,7 +363,7 @@ public final class OrePreviewScreen extends CompatScreen {
         }
 
         int innerX = rightX + INNER_PAD * 2;
-        int innerW = rightW - INNER_PAD * 4;
+        int innerW = oreListRowWidth() - INNER_PAD * 2;
 
         int btnY = bodyTop + 5;
         int btnGap = 4;
@@ -427,11 +433,16 @@ public final class OrePreviewScreen extends CompatScreen {
         EditBox box = new EditBox(this.font, x, y, width, 16, Component.empty());
         box.setMaxLength(10);
         box.setValue(formatFloat(initialValue));
+        final double[] last = { initialValue };
         box.setResponder(text -> {
             try {
                 double parsed = Double.parseDouble(text.trim());
-                if (Double.isFinite(parsed)) {
+                if (Double.isFinite(parsed) && Math.abs(parsed - last[0]) >= 1e-4) {
+                    last[0] = parsed;
                     setter.accept(parsed);
+                    if (expandedToggleFilterBtn != null) {
+                        expandedToggleFilterBtn.setMessage(Component.literal("Filter: ON"));
+                    }
                     resimulateOresOnly();
                 }
             } catch (NumberFormatException ignored) {
@@ -629,31 +640,7 @@ public final class OrePreviewScreen extends CompatScreen {
         int attempt = this.chunkAttemptOffset;
         this.loadingChunk = true;
 
-        CompletableFuture.supplyAsync(() -> {
-            BiomeChunkFinder.SearchResult search = BiomeChunkFinder.findRepresentativeChunks(
-                    simulator.chunkGenerator().getBiomeSource(),
-                    simulator.randomState(),
-                    targetBiome,
-                    attempt,
-                    () -> searchGeneration.get() != gen
-            );
-            if (searchGeneration.get() != gen) {
-                return null;
-            }
-            ChunkOreSimulator.CachedTerrain primary = simulator.buildBaseTerrain(
-                    search.representativeChunk(),
-                    search.syntheticFallback()
-            );
-            List<ChunkOreSimulator.CachedTerrain> all = new ArrayList<>();
-            all.add(primary);
-            for (ChunkPos cp : search.sampleChunks()) {
-                if (searchGeneration.get() != gen) return null;
-                if (!cp.equals(search.representativeChunk()) && all.size() < 5) {
-                    all.add(simulator.buildBaseTerrain(cp, search.syntheticFallback()));
-                }
-            }
-            return new Pair<>(primary, all);
-        }, Util.backgroundExecutor()).thenAcceptAsync(result -> {
+        CompletableFuture.supplyAsync(() -> sampleBiomeSync(targetBiome, attempt, gen), Util.backgroundExecutor()).thenAcceptAsync(result -> {
             if (result == null || searchGeneration.get() != gen) {
                 return;
             }
@@ -664,11 +651,33 @@ public final class OrePreviewScreen extends CompatScreen {
         }, Minecraft.getInstance());
     }
 
+    private @Nullable Pair<ChunkOreSimulator.CachedTerrain, List<ChunkOreSimulator.CachedTerrain>> sampleBiomeSync(
+            ResourceKey<Biome> targetBiome, int attempt, int gen
+    ) {
+        synchronized (simulatorLock) {
+            if (searchGeneration.get() != gen) return null;
+            BiomeChunkFinder.SearchResult search = biomeFinder.findRepresentativeChunks(targetBiome, attempt, () -> searchGeneration.get() != gen);
+            if (searchGeneration.get() != gen) return null;
+            ChunkOreSimulator.CachedTerrain primary = simulator.buildBaseTerrain(search.representativeChunk(), search.syntheticFallback(), true);
+            List<ChunkOreSimulator.CachedTerrain> all = new ArrayList<>();
+            all.add(primary);
+            for (ChunkPos cp : search.sampleChunks()) {
+                if (searchGeneration.get() != gen) return null;
+                if (!cp.equals(search.representativeChunk()) && all.size() < 5) {
+                    all.add(simulator.buildBaseTerrain(cp, search.syntheticFallback(), false));
+                }
+            }
+            return new Pair<>(primary, all);
+        }
+    }
+
     private void resimulateOresOnly() {
         if (simulator == null || cachedPrimaryTerrain == null) {
             return;
         }
-        this.currentSample = simulator.simulate(cachedPrimaryTerrain, cachedSampleTerrains, filters);
+        synchronized (simulatorLock) {
+            this.currentSample = simulator.simulate(cachedPrimaryTerrain, cachedSampleTerrains, filters);
+        }
     }
 
     //? if >=1.21 {
@@ -722,7 +731,12 @@ public final class OrePreviewScreen extends CompatScreen {
         super.render(graphics, mouseX, mouseY, partialTick);
 
         if (biomeDropdownOpen && modalMode == ModalMode.NONE) {
+            GuiCompat.flush(graphics);
+            graphics.pose().pushPose();
+            graphics.pose().translate(0.0f, 0.0f, 200.0f);
             renderBiomeDropdown(graphics, mouseX, mouseY);
+            GuiCompat.flush(graphics);
+            graphics.pose().popPose();
         }
 
         List<Component> activeTooltip = (viewportTooltip != null && !viewportTooltip.isEmpty())
@@ -739,12 +753,9 @@ public final class OrePreviewScreen extends CompatScreen {
 
         int innerTop = dropY + 3;
         int innerBottom = dropY + dropH - 3;
-        int visibleH = Math.max(1, innerBottom - innerTop);
-        int totalH = overworldBiomes.size() * DROPDOWN_ROW_H;
-        boolean hasScrollbar = totalH > visibleH;
-        int scrollBarW = hasScrollbar ? 5 : 0;
+        PreviewScrollbar.Metrics sb = computeBiomeScrollbar();
         int rowX = dropX + 3;
-        int rowW = dropW - 6 - (hasScrollbar ? scrollBarW + 2 : 0);
+        int rowW = dropW - 6 - (sb != null ? PreviewScrollbar.WIDTH + PreviewScrollbar.GAP : 0);
 
         GuiCompat.enableScissor(graphics, dropX + 1, innerTop, dropX + dropW - 1, innerBottom);
 
@@ -753,7 +764,7 @@ public final class OrePreviewScreen extends CompatScreen {
             if (ry + DROPDOWN_ROW_H < innerTop || ry > innerBottom) continue;
 
             boolean selected = (i == selectedBiomeIndex);
-            boolean hovered = mouseX >= rowX && mouseX < rowX + rowW
+            boolean hovered = !biomeScrollbar.isDragging() && mouseX >= rowX && mouseX < rowX + rowW
                     && mouseY >= Math.max(ry, innerTop) && mouseY < Math.min(ry + DROPDOWN_ROW_H, innerBottom);
 
             if (selected) {
@@ -772,23 +783,16 @@ public final class OrePreviewScreen extends CompatScreen {
         }
 
         GuiCompat.disableScissor(graphics);
-
-        if (hasScrollbar) {
-            int trackX = dropX + dropW - 3 - scrollBarW;
-            GuiCompat.fill(graphics, trackX, innerTop, trackX + scrollBarW, innerBottom, theme.scrollbarTrack);
-            int thumbH = Math.max(14, (visibleH * visibleH) / totalH);
-            int maxScroll = Math.max(1, totalH - visibleH);
-            int thumbY = innerTop + ((visibleH - thumbH) * biomeDropdownScroll) / maxScroll;
-            GuiCompat.fill(graphics, trackX, thumbY, trackX + scrollBarW, thumbY + thumbH, theme.scrollbarThumb);
-        }
+        biomeScrollbar.render(graphics, theme, sb, mouseX, mouseY);
     }
 
     private @Nullable List<Component> renderOreAccordionList(GuiGraphics graphics, int mouseX, int mouseY) {
+        clampOreListScroll();
         GuiCompat.enableScissor(graphics, rightX + 1, listTopY, rightX + rightW - 1, listBottomY);
 
         int curY = listTopY - oreListScroll;
         int rowX = rightX + INNER_PAD;
-        int rowW = rightW - INNER_PAD * 2;
+        int rowW = oreListRowWidth();
         List<Component> hoveredParamTip = null;
 
         for (int i = 0; i < filters.size(); i++) {
@@ -804,8 +808,7 @@ public final class OrePreviewScreen extends CompatScreen {
             GuiCompat.fill(graphics, rowX, curY, rowX + rowW, curY + ACCORDION_HEADER_H, bg);
             GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_HEADER_H, isExpanded ? theme.accordionBorderExpanded : theme.subPanelBorder);
 
-            String chevron = isExpanded ? "v" : ">";
-            GuiCompat.drawString(graphics, this.font, chevron, rowX + 6, curY + 7, theme.textMuted, false);
+            drawChevron(graphics, rowX + 9, curY + ACCORDION_HEADER_H / 2, isExpanded, theme.textMuted);
             GuiCompat.fill(graphics, rowX + 16, curY + 6, rowX + 26, curY + 16, filter.colorArgb());
             GuiCompat.renderOutline(graphics, rowX + 16, curY + 6, 10, 10, 0xAA000000);
 
@@ -836,7 +839,9 @@ public final class OrePreviewScreen extends CompatScreen {
 
             if (isExpanded) {
                 GuiCompat.fill(graphics, rowX, curY, rowX + rowW, curY + ACCORDION_BODY_H, theme.accordionBody);
-                GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_BODY_H, theme.accordionBodyBorder);
+                GuiCompat.fill(graphics, rowX, curY, rowX + 1, curY + ACCORDION_BODY_H, theme.accordionBodyBorder);
+                GuiCompat.fill(graphics, rowX + rowW - 1, curY, rowX + rowW, curY + ACCORDION_BODY_H, theme.accordionBodyBorder);
+                GuiCompat.fill(graphics, rowX + 1, curY + ACCORDION_BODY_H - 1, rowX + rowW - 1, curY + ACCORDION_BODY_H, theme.accordionBodyBorder);
 
                 String[] labels = {"Temp", "Humid", "Ero", "Cont", "PV"};
                 String[] fullNames = {
@@ -854,7 +859,7 @@ public final class OrePreviewScreen extends CompatScreen {
 
                 int innerX = rightX + INNER_PAD * 2;
                 int labelW = 44;
-                int boxW = Math.max(40, (rightW - INNER_PAD * 4 - labelW - 14) / 2);
+                int boxW = Math.max(40, (rowW - INNER_PAD * 2 - labelW - 14) / 2);
                 int toX = innerX + labelW + boxW + 4;
 
                 for (int r = 0; r < 5; r++) {
@@ -881,6 +886,8 @@ public final class OrePreviewScreen extends CompatScreen {
         }
 
         GuiCompat.disableScissor(graphics);
+        boolean active = modalMode == ModalMode.NONE && !biomeDropdownOpen;
+        oreScrollbar.render(graphics, theme, computeOreScrollbar(), active ? mouseX : -1, active ? mouseY : -1);
         return hoveredParamTip;
     }
 
@@ -917,9 +924,11 @@ public final class OrePreviewScreen extends CompatScreen {
 
         if (biomeDropdownOpen) {
             if (input.button() == 0 && mx >= dropX && mx < dropX + dropW && my >= dropY && my < dropY + dropH) {
-                int innerTop = dropY + 3;
-                int innerBottom = dropY + dropH - 3;
-                if (my >= innerTop && my < innerBottom) {
+                PreviewScrollbar.Metrics sb = computeBiomeScrollbar();
+                if (biomeScrollbar.handleClick(mx, my, sb, s -> biomeDropdownScroll = s)) return true;
+                int innerTop = dropY + 3, innerBottom = dropY + dropH - 3;
+                int rowX = dropX + 3, rowW = dropW - 6 - (sb != null ? PreviewScrollbar.WIDTH + PreviewScrollbar.GAP : 0);
+                if (mx >= rowX && mx < rowX + rowW && my >= innerTop && my < innerBottom) {
                     int idx = (int) ((my - innerTop + biomeDropdownScroll) / DROPDOWN_ROW_H);
                     if (idx >= 0 && idx < overworldBiomes.size()) {
                         selectBiome(idx);
@@ -956,7 +965,19 @@ public final class OrePreviewScreen extends CompatScreen {
             return true;
         }
 
-        if (input.button() == 0 && mx >= rightX + INNER_PAD && mx < rightX + rightW - INNER_PAD && my >= listTopY && my < listBottomY) {
+        if (input.button() == 1 && mx >= viewX && mx < viewX + viewW && my >= viewY && my < viewY + viewH
+                && !viewport.isOverBottomBar(my, viewY, viewW, viewH) && !viewport.isOverLeftPanel(mx, my, viewX, viewY, viewW, viewH)
+                && (resetViewButton == null || !resetViewButton.isMouseOver(mx, my))) {
+            panningViewport = true;
+            return true;
+        }
+
+        if (input.button() == 0 && mx >= rightX && mx < rightX + rightW && my >= listTopY && my < listBottomY
+                && oreScrollbar.handleClick(mx, my, computeOreScrollbar(), s -> { oreListScroll = s; updateExpandedWidgetVisibility(); })) {
+            return true;
+        }
+
+        if (input.button() == 0 && mx >= rightX + INNER_PAD && mx < rightX + INNER_PAD + oreListRowWidth() && my >= listTopY && my < listBottomY) {
             int curY = listTopY - oreListScroll;
             for (int i = 0; i < filters.size(); i++) {
                 EditableOreFilter filter = filters.get(i);
@@ -964,6 +985,7 @@ public final class OrePreviewScreen extends CompatScreen {
 
                 if (my >= curY && my < curY + ACCORDION_HEADER_H) {
                     expandedFilterIndex = (expandedFilterIndex == i) ? -1 : i;
+                    clampOreListScroll();
                     rebuildExpandedInputs();
                     return true;
                 }
@@ -981,14 +1003,19 @@ public final class OrePreviewScreen extends CompatScreen {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         draggingViewport = false;
+        panningViewport = false;
+        biomeScrollbar.release();
+        oreScrollbar.release();
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     protected boolean onMouseDrag(MouseInput input, double dragX, double dragY, BooleanSupplier next) {
-        if (draggingViewport && modalMode == ModalMode.NONE && !biomeDropdownOpen) {
-            viewport.onDrag(dragX, dragY);
-            return true;
+        if (modalMode == ModalMode.NONE) {
+            if (biomeDropdownOpen && biomeScrollbar.handleDrag(input.y(), computeBiomeScrollbar(), s -> biomeDropdownScroll = s)) return true;
+            if (!biomeDropdownOpen && oreScrollbar.handleDrag(input.y(), computeOreScrollbar(), s -> { oreListScroll = s; updateExpandedWidgetVisibility(); })) return true;
+            if (panningViewport && !biomeDropdownOpen) { viewport.onPanY(dragY); return true; }
+            if (draggingViewport && !biomeDropdownOpen) { viewport.onDrag(dragX, dragY); return true; }
         }
         return next.getAsBoolean();
     }
@@ -1064,6 +1091,30 @@ public final class OrePreviewScreen extends CompatScreen {
             }
         }
         return total;
+    }
+
+    private int oreListRowWidth() {
+        return rightW - INNER_PAD * 2 - (computeOreScrollbar() != null ? PreviewScrollbar.WIDTH + PreviewScrollbar.GAP : 0);
+    }
+
+    private void clampOreListScroll() {
+        oreListScroll = Mth.clamp(oreListScroll, 0, Math.max(0, computeTotalAccordionHeight() - Math.max(1, listBottomY - listTopY)));
+    }
+
+    private @Nullable PreviewScrollbar.Metrics computeBiomeScrollbar() {
+        return biomeScrollbar.compute(dropX + dropW - 3 - PreviewScrollbar.WIDTH, dropY + 3, dropY + dropH - 3, overworldBiomes.size() * DROPDOWN_ROW_H, biomeDropdownScroll);
+    }
+
+    private @Nullable PreviewScrollbar.Metrics computeOreScrollbar() {
+        return oreScrollbar.compute(rightX + rightW - INNER_PAD - PreviewScrollbar.WIDTH, listTopY, listBottomY, computeTotalAccordionHeight(), oreListScroll);
+    }
+
+    private static void drawChevron(GuiGraphics g, int cx, int cy, boolean expanded, int color) {
+        int[] xs = expanded ? new int[]{-2, -1, 0, 1, 2} : new int[]{-1, 0, 1, 0, -1};
+        int[] ys = expanded ? new int[]{-1, 0, 1, 0, -1} : new int[]{-2, -1, 0, 1, 2};
+        for (int i = 0; i < 5; i++) {
+            GuiCompat.fill(g, cx + xs[i], cy + ys[i], cx + xs[i] + 1, cy + ys[i] + 1, color);
+        }
     }
 
     private String currentBiomeButtonLabel() {

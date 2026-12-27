@@ -3,10 +3,17 @@ package net.rasanovum.rockandstone;
 import eu.midnightdust.lib.config.MidnightConfig;
 
 public class RockAndStoneConfig extends MidnightConfig {
+    public enum PreviewRenderStyle {
+        BILLBOARD,
+        VOXEL
+    }
+
     @Entry public static boolean doRockAndStoneDebug = false;
     @Entry public static boolean doOreReplacement = true;
     @Entry public static boolean doCreateRnsTerrainFiltering = false;
     @Entry public static boolean doLargeOreDepositsTerrainFiltering = false;
+    @Entry public static boolean invertPreviewCamera = false;
+    @Entry public static PreviewRenderStyle previewRenderStyle = PreviewRenderStyle.BILLBOARD;
     //? if <1.21 {
     /*@Hidden
     *///?} else {
