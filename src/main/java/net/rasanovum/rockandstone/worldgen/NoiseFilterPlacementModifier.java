@@ -120,6 +120,6 @@ public class NoiseFilterPlacementModifier extends PlacementModifier {
 
     @Override
     public PlacementModifierType<?> type() {
-        return RockAndStone.NOISE_FILTER_TYPE;
+        return RockAndStone.NOISE_FILTER_TYPE.get();
     }
 }

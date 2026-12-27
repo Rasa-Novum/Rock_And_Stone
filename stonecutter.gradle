@@ -1,6 +1,0 @@
-plugins {
-	id 'dev.kikugie.stonecutter'
-	id 'net.neoforged.moddev' version '2.0.102' apply false
-}
-
-stonecutter.active '1.21.1-neoforge' /* [SC] DO NOT EDIT */

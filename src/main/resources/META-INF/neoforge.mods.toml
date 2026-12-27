@@ -29,13 +29,20 @@ side = "BOTH"
 [[dependencies.rockandstone]]
 modId = "minecraft"
 type = "required"
-versionRange = "[${minecraft_version},)"
+versionRange = "[${minecraft},)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.rockandstone]]
-modId = "midnightlib"
+modId = "rosetta_library"
 type = "required"
-versionRange = "[1.9.0,)"
-ordering = "NONE"
+versionRange = "[${rosetta},)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.rockandstone]]
+modId = "rosetta_config"
+type = "required"
+versionRange = "[${rosetta},)"
+ordering = "AFTER"
 side = "BOTH"

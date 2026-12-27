@@ -19,8 +19,8 @@ import net.rasanovum.rockandstone.RockAndStone;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.util.DynamicOreRequirements;
 import net.rasanovum.rockandstone.util.OreNameNormalizer;
-import net.rasanovum.rockandstone.util.VersionUtils;
 import net.rasanovum.rockandstone.worldgen.NoiseFilterPlacementModifier;
+import net.rasanovum.rosetta.util.RegistryCompat;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -31,7 +31,7 @@ import java.util.Set;
 public final class SurfaceSampleFeature extends Feature<NoneFeatureConfiguration> {
     private static final String SURFACE_SAMPLES_NAMESPACE = "surfacesamples";
     private static final ResourceLocation SURFACE_SAMPLES_MARKER =
-            VersionUtils.fromNamespaceAndPath(SURFACE_SAMPLES_NAMESPACE, "coal_ore_sample");
+            RegistryCompat.getLocation(SURFACE_SAMPLES_NAMESPACE, "coal_ore_sample");
 
     public SurfaceSampleFeature() {
         super(NoneFeatureConfiguration.CODEC);
@@ -63,7 +63,7 @@ public final class SurfaceSampleFeature extends Feature<NoneFeatureConfiguration
             }
 
             String oreName = OreNameNormalizer.normalizePath(target.get().getPath());
-            ResourceLocation sampleId = VersionUtils.fromNamespaceAndPath(
+            ResourceLocation sampleId = RegistryCompat.getLocation(
                     SURFACE_SAMPLES_NAMESPACE,
                     samplePath(oreName)
             );
