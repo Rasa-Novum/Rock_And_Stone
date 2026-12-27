@@ -8,14 +8,16 @@ import net.rasanovum.rosetta.client.gui.CompatButton;
 import net.rasanovum.rosetta.client.gui.GuiCompat;
 
 public final class FlatButton extends CompatButton {
+    private final OrePreviewTheme theme;
     private final boolean accent;
 
-    public FlatButton(int x, int y, int width, int height, Component text, OnPress onPress) {
-        this(x, y, width, height, text, onPress, false);
+    public FlatButton(int x, int y, int width, int height, Component text, OnPress onPress, OrePreviewTheme theme) {
+        this(x, y, width, height, text, onPress, theme, false);
     }
 
-    public FlatButton(int x, int y, int width, int height, Component text, OnPress onPress, boolean accent) {
+    public FlatButton(int x, int y, int width, int height, Component text, OnPress onPress, OrePreviewTheme theme, boolean accent) {
         super(x, y, width, height, text, onPress);
+        this.theme = theme;
         this.accent = accent;
     }
 
@@ -31,17 +33,17 @@ public final class FlatButton extends CompatButton {
         int border;
         int textColor;
         if (!this.active) {
-            bg = 0xFF151821;
-            border = 0xFF282E3D;
-            textColor = 0xFF5F687A;
+            bg = theme.buttonDisabledFill;
+            border = theme.buttonDisabledBorder;
+            textColor = theme.textDisabled;
         } else if (accent) {
-            bg = hovered ? 0xFF2E496E : 0xFF223654;
-            border = hovered ? 0xFF7CA5E0 : 0xFF4A6D9E;
-            textColor = hovered ? 0xFFFFFFFF : 0xFFE8F0FC;
+            bg = hovered ? theme.accentHoverFill : theme.accentFill;
+            border = hovered ? theme.accentHoverBorder : theme.accentBorder;
+            textColor = hovered ? 0xFFFFFFFF : theme.textPrimary;
         } else {
-            bg = hovered ? 0xFF2B3548 : 0xFF1E2432;
-            border = hovered ? 0xFF6B85B8 : 0xFF3A4459;
-            textColor = hovered ? 0xFFFFFFFF : 0xFFD8E0EE;
+            bg = hovered ? theme.buttonHoverFill : theme.buttonFill;
+            border = hovered ? theme.buttonHoverBorder : theme.buttonBorder;
+            textColor = hovered ? 0xFFFFFFFF : theme.textSecondary;
         }
 
         GuiCompat.fill(graphics, x, y, x + w, y + h, bg);

@@ -109,6 +109,7 @@ public final class ChunkViewportRenderer {
     public @Nullable List<Component> render(
             GuiGraphics graphics,
             Font font,
+            OrePreviewTheme theme,
             int x, int y, int width, int height,
             int mouseX, int mouseY,
             @Nullable ChunkOreSample sample,
@@ -116,8 +117,8 @@ public final class ChunkViewportRenderer {
             int highlightedFilterIndex,
             boolean loading
     ) {
-        GuiCompat.fill(graphics, x, y, x + width, y + height, 0xFF111318);
-        GuiCompat.renderOutline(graphics, x, y, width, height, 0xFF3A4152);
+        GuiCompat.fill(graphics, x, y, x + width, y + height, theme.panelBackground);
+        GuiCompat.renderOutline(graphics, x, y, width, height, theme.panelBorder);
 
         oreHitboxes.clear();
         hasPanelButtons = false;
@@ -132,9 +133,9 @@ public final class ChunkViewportRenderer {
                     loading ? "Sampling representative biome chunk..." : "Select a biome to preview ores",
                     x + width / 2,
                     y + (height - barH) / 2 - 4,
-                    0xFFB8C2D8
+                    theme.textMuted
             );
-            renderBottomBarFrame(graphics, font, x, barY, width, barH, mouseX, mouseY, null);
+            renderBottomBarFrame(graphics, font, theme, x, barY, width, barH, mouseX, mouseY, null);
             return null;
         }
 
@@ -150,11 +151,11 @@ public final class ChunkViewportRenderer {
         GuiCompat.enableScissor(graphics, x + 1, y + 1, x + width - 1, barY);
 
         if (totalsW > 0) {
-            renderOreAmountsPanel(graphics, font, contentX, contentY, totalsW, contentH, mouseX, mouseY, sample, filters, highlightedFilterIndex);
+            renderOreAmountsPanel(graphics, font, theme, contentX, contentY, totalsW, contentH, mouseX, mouseY, sample, filters, highlightedFilterIndex);
         }
 
         List<Component> tooltip = renderCutaway3D(
-                graphics, font,
+                graphics, font, theme,
                 canvasX, contentY, canvasW, contentH,
                 mouseX, mouseY,
                 sample, filters, highlightedFilterIndex
@@ -162,19 +163,20 @@ public final class ChunkViewportRenderer {
 
         GuiCompat.disableScissor(graphics);
 
-        List<Component> barTooltip = renderBottomBarFrame(graphics, font, x, barY, width, barH, mouseX, mouseY, sample);
+        List<Component> barTooltip = renderBottomBarFrame(graphics, font, theme, x, barY, width, barH, mouseX, mouseY, sample);
         return barTooltip != null ? barTooltip : tooltip;
     }
 
     private @Nullable List<Component> renderBottomBarFrame(
             GuiGraphics graphics,
             Font font,
+            OrePreviewTheme theme,
             int x, int barY, int width, int barH,
             int mouseX, int mouseY,
             @Nullable ChunkOreSample sample
     ) {
-        GuiCompat.fill(graphics, x + 1, barY, x + width - 1, barY + barH - 1, 0xFF181C24);
-        GuiCompat.hLine(graphics, x + 1, x + width - 2, barY, 0xFF2D3444);
+        GuiCompat.fill(graphics, x + 1, barY, x + width - 1, barY + barH - 1, theme.climateBarBackground);
+        GuiCompat.hLine(graphics, x + 1, x + width - 2, barY, theme.climateBarBorder);
 
         if (sample == null) {
             return null;
@@ -189,7 +191,7 @@ public final class ChunkViewportRenderer {
                 "Peaks & Valleys"
         };
         String[] descriptions = {
-                "Cold (low) to hot (high) climate",
+                "Cold / icy to hot / arid climate",
                 "Dry deserts (low) to lush jungles (high)",
                 "Jagged mountains (low) to flat plains (high)",
                 "Oceans & coasts (low) to far inland (high)",
@@ -212,13 +214,13 @@ public final class ChunkViewportRenderer {
             int segW = font.width(segment);
             boolean hovered = mouseX >= curX - 1 && mouseX <= curX + segW + 1
                     && mouseY >= textY - 2 && mouseY <= textY + 10;
-            int color = hovered ? 0xFFFFFFFF : 0xFFD5DCEB;
+            int color = hovered ? theme.textPrimary : theme.textSecondary;
             GuiCompat.drawString(graphics, font, segment, curX, textY, color, false);
             if (hovered) {
                 hoveredTip = List.of(
                         Component.literal(String.format(Locale.ROOT, "%s: %.3f", fullNames[i], vals[i]))
-                                .withStyle(s -> s.withColor(0xA6D4FF)),
-                        Component.literal(descriptions[i]).withStyle(s -> s.withColor(0xB8C2D8))
+                                .withStyle(s -> s.withColor(theme.textHighlight & 0xFFFFFF)),
+                        Component.literal(descriptions[i]).withStyle(s -> s.withColor(theme.textMuted & 0xFFFFFF))
                 );
             }
             curX += segW + 6;
@@ -229,16 +231,17 @@ public final class ChunkViewportRenderer {
     private void renderOreAmountsPanel(
             GuiGraphics graphics,
             Font font,
+            OrePreviewTheme theme,
             int x, int y, int width, int height,
             int mouseX, int mouseY,
             ChunkOreSample sample,
             List<EditableOreFilter> filters,
             int highlightedFilterIndex
     ) {
-        GuiCompat.fill(graphics, x, y, x + width, y + height, 0xFF151922);
-        GuiCompat.renderOutline(graphics, x, y, width, height, 0xFF2B3242);
-        GuiCompat.drawString(graphics, font, "Ore Amounts", x + INNER_PAD, y + 5, 0xFFDCE4F2, false);
-        GuiCompat.hLine(graphics, x + 4, x + width - 5, y + 17, 0xFF2B3242);
+        GuiCompat.fill(graphics, x, y, x + width, y + height, theme.subPanelBackground);
+        GuiCompat.renderOutline(graphics, x, y, width, height, theme.subPanelBorder);
+        GuiCompat.drawString(graphics, font, "Ore Amounts", x + INNER_PAD, y + 5, theme.textPrimary, false);
+        GuiCompat.hLine(graphics, x + 4, x + width - 5, y + 17, theme.subPanelBorder);
 
         Map<String, OreTotalGroup> grouped = new LinkedHashMap<>();
 
@@ -270,7 +273,7 @@ public final class ChunkViewportRenderer {
         int maxY = y + height - btnAreaH - 2;
 
         if (rows.isEmpty()) {
-            GuiCompat.drawString(graphics, font, "No ores", x + INNER_PAD, curY + 2, 0xFF8C97AB, false);
+            GuiCompat.drawString(graphics, font, "No ores", x + INNER_PAD, curY + 2, theme.textMuted, false);
         } else {
             for (OreTotalGroup row : rows) {
                 int rowH = 14;
@@ -280,12 +283,12 @@ public final class ChunkViewportRenderer {
                 int rx1 = x + width - 3;
                 boolean hovered = mouseX >= rx0 && mouseX < rx1 && mouseY >= curY && mouseY < curY + rowH;
                 if (hovered) {
-                    GuiCompat.fill(graphics, rx0, curY, rx1, curY + rowH, 0xFF222938);
+                    GuiCompat.fill(graphics, rx0, curY, rx1, curY + rowH, theme.subPanelHover);
                 }
 
                 int swatchColor = row.anyVisible ? row.colorArgb : dimColor(row.colorArgb, 0.3f);
                 GuiCompat.fill(graphics, x + INNER_PAD, curY + 3, x + INNER_PAD + 7, curY + 10, swatchColor);
-                GuiCompat.renderOutline(graphics, x + INNER_PAD, curY + 3, 7, 7, row.anyVisible ? 0xAA000000 : 0xFF4A5264);
+                GuiCompat.renderOutline(graphics, x + INNER_PAD, curY + 3, 7, 7, row.anyVisible ? 0xAA000000 : theme.buttonDisabledBorder);
 
                 String countText = String.valueOf(row.count);
                 int countW = font.width(countText);
@@ -295,15 +298,15 @@ public final class ChunkViewportRenderer {
                 if (font.width(name) > maxNameW) {
                     name = font.plainSubstrByWidth(name, maxNameW - 5) + "..";
                 }
-                int textColor = !row.anyVisible ? 0xFF666F82 : (row.highlighted ? 0xFFFFFFFF : 0xFFD0D8E8);
-                int countColor = row.anyVisible ? 0xFFA6E3B5 : 0xFF5A6375;
+                int textColor = !row.anyVisible ? theme.textDisabled : (row.highlighted ? 0xFFFFFFFF : theme.textSecondary);
+                int countColor = row.anyVisible ? theme.statusSpawns : theme.textDisabled;
 
                 GuiCompat.drawString(graphics, font, name, nameX, curY + 3, textColor, false);
                 GuiCompat.drawString(graphics, font, countText, x + width - countW - INNER_PAD, curY + 3, countColor, false);
 
                 if (!row.anyVisible) {
                     int strikeW = Math.min(font.width(name), maxNameW);
-                    GuiCompat.hLine(graphics, nameX, nameX + strikeW, curY + 7, 0xAA666F82);
+                    GuiCompat.hLine(graphics, nameX, nameX + strikeW, curY + 7, theme.textDisabled);
                 }
 
                 oreHitboxes.add(new OreToggleHitbox(rx0, curY, rx1, curY + rowH, row.filterIndices));
@@ -313,7 +316,7 @@ public final class ChunkViewportRenderer {
 
         int btnY = y + height - btnAreaH + 5;
         int btnH = 16;
-        GuiCompat.hLine(graphics, x + 4, x + width - 5, btnY - 4, 0xFF2B3242);
+        GuiCompat.hLine(graphics, x + 4, x + width - 5, btnY - 4, theme.subPanelBorder);
 
         int halfW = (width - INNER_PAD * 2 - 4) / 2;
         hideAllX0 = x + INNER_PAD;
@@ -327,26 +330,27 @@ public final class ChunkViewportRenderer {
         showAllY1 = btnY + btnH;
         hasPanelButtons = true;
 
-        drawMiniButton(graphics, font, hideAllX0, hideAllY0, hideAllX1, hideAllY1, "Hide All", mouseX, mouseY);
-        drawMiniButton(graphics, font, showAllX0, showAllY0, showAllX1, showAllY1, "Show All", mouseX, mouseY);
+        drawMiniButton(graphics, font, theme, hideAllX0, hideAllY0, hideAllX1, hideAllY1, "Hide All", mouseX, mouseY);
+        drawMiniButton(graphics, font, theme, showAllX0, showAllY0, showAllX1, showAllY1, "Show All", mouseX, mouseY);
     }
 
     private static void drawMiniButton(
-            GuiGraphics graphics, Font font,
+            GuiGraphics graphics, Font font, OrePreviewTheme theme,
             int x0, int y0, int x1, int y1,
             String label, int mouseX, int mouseY
     ) {
         boolean hovered = mouseX >= x0 && mouseX < x1 && mouseY >= y0 && mouseY < y1;
-        GuiCompat.fill(graphics, x0, y0, x1, y1, hovered ? 0xFF2B3548 : 0xFF1E2432);
-        GuiCompat.renderOutline(graphics, x0, y0, x1 - x0, y1 - y0, hovered ? 0xFF6B85B8 : 0xFF3A4459);
+        GuiCompat.fill(graphics, x0, y0, x1, y1, hovered ? theme.buttonHoverFill : theme.buttonFill);
+        GuiCompat.renderOutline(graphics, x0, y0, x1 - x0, y1 - y0, hovered ? theme.buttonHoverBorder : theme.buttonBorder);
         int textX = x0 + ((x1 - x0) - font.width(label)) / 2;
         int textY = y0 + ((y1 - y0) - 8) / 2;
-        GuiCompat.drawString(graphics, font, label, textX, textY, hovered ? 0xFFFFFFFF : 0xFFD8E0EE, false);
+        GuiCompat.drawString(graphics, font, label, textX, textY, hovered ? 0xFFFFFFFF : theme.textSecondary, false);
     }
 
     private @Nullable List<Component> renderCutaway3D(
             GuiGraphics graphics,
             Font font,
+            OrePreviewTheme theme,
             int x, int y, int width, int height,
             int mouseX, int mouseY,
             ChunkOreSample sample,
@@ -385,7 +389,7 @@ public final class ChunkViewportRenderer {
         boolean showPosY = camY >= 0.0f;
         boolean showPosZ = camZ >= 0.0f;
 
-        drawWireframePass(graphics, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+        drawWireframePass(graphics, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, false);
 
         List<GridCube> cubes = new ArrayList<>(512);
@@ -483,24 +487,24 @@ public final class ChunkViewportRenderer {
 
         GuiCompat.flush(graphics);
 
-        drawWireframePass(graphics, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
+        drawWireframePass(graphics, theme, cx, cy, scale, ySquash, midY, viewMinY, viewMaxY, sample.seaLevel(),
                 cosY, sinY, cosP, sinP, showPosX, showPosY, showPosZ, true);
 
-        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y = " + viewMinY, 0xFF8C97AB);
+        drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, viewMinY, cosY, sinY, cosP, sinP, "Y=" + viewMinY, theme.markerMinY);
         if (0 > viewMinY && 0 < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y = 0", 0xFF8BB8E8);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, 0, cosY, sinY, cosP, sinP, "Y=0", theme.markerY0);
         }
         if (sample.seaLevel() > viewMinY && sample.seaLevel() < viewMaxY) {
-            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea = " + sample.seaLevel(), 0xFF66A6E0);
+            drawYMarkerLabel(graphics, font, cx, cy, scale, ySquash, midY, sample.seaLevel(), cosY, sinY, cosP, sinP, "Sea " + sample.seaLevel(), theme.markerSea);
         }
 
-        GuiCompat.drawString(graphics, font, "Drag to Orbit  |  Scroll to Zoom", x + 2, y + 4, 0xAADFE7F5, false);
+        GuiCompat.drawString(graphics, font, "Drag to Orbit  |  Scroll to Zoom", x + 2, y + 4, theme.textMuted, false);
 
         if (hovered != null) {
             EditableOreFilter f = filters.get(hovered.oreIndex);
             ChunkOreSample.OreStats st = sample.stats().get(f.featurePath());
             List<Component> tip = new ArrayList<>();
-            tip.add(Component.literal(f.displayName() + " (Y = " + hovered.wy + ")")
+            tip.add(Component.literal(f.displayName() + " (Y=" + hovered.wy + ")")
                     .withStyle(s -> s.withColor(f.colorArgb() & 0xFFFFFF)));
             if (st != null) {
                 tip.add(Component.literal(String.format(Locale.ROOT, "This chunk: %d | Avg: %.1f/chk", st.blockCount(), st.averageCount())));
@@ -514,7 +518,7 @@ public final class ChunkViewportRenderer {
     }
 
     private void drawWireframePass(
-            GuiGraphics graphics, float cx, float cy, float scale, float ySquash,
+            GuiGraphics graphics, OrePreviewTheme theme, float cx, float cy, float scale, float ySquash,
             float midY, int minY, int maxY, int seaLevel,
             float cosY, float sinY, float cosP, float sinP,
             boolean frontPosX, boolean frontPosY, boolean frontPosZ,
@@ -523,9 +527,9 @@ public final class ChunkViewportRenderer {
         float fx = frontPosX ? 8.0f : -8.0f;
         float fz = frontPosZ ? 8.0f : -8.0f;
 
-        int boxColor = frontPass ? 0x788AA0C2 : 0x447586A3;
-        int y0Color = frontPass ? 0x9978ACE0 : 0x5570A0D0;
-        int seaColor = frontPass ? 0x774494DC : 0x443A84C6;
+        int boxColor = frontPass ? theme.wireframeFront : theme.wireframeBack;
+        int y0Color = frontPass ? theme.wireframeY0Front : theme.wireframeY0Back;
+        int seaColor = frontPass ? theme.wireframeSeaFront : theme.wireframeSeaBack;
 
         float[][] corners = {{-8, -8}, {8, -8}, {8, 8}, {-8, 8}};
         for (float[] c : corners) {

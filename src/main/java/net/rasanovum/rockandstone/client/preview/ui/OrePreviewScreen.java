@@ -62,6 +62,7 @@ public final class OrePreviewScreen extends CompatScreen {
     private enum ModalMode { NONE, SAVE_NEW, LOAD_PACK }
 
     private final CreateWorldScreen parent;
+    private final OrePreviewTheme theme;
     private final ChunkViewportRenderer viewport = new ChunkViewportRenderer();
     private final AtomicInteger searchGeneration = new AtomicInteger();
 
@@ -115,6 +116,7 @@ public final class OrePreviewScreen extends CompatScreen {
     public OrePreviewScreen(CreateWorldScreen parent) {
         super(buildTitle(parent));
         this.parent = parent;
+        this.theme = OrePreviewTheme.load(Minecraft.getInstance().getResourceManager());
         loadWorldCreationData();
     }
 
@@ -231,7 +233,8 @@ public final class OrePreviewScreen extends CompatScreen {
         this.resetViewButton = addRenderableWidget(new FlatButton(
                 resetBtnX, resetBtnY, resetBtnW, resetBtnH,
                 Component.literal("Reset View"),
-                btn -> viewport.resetCamera()
+                btn -> viewport.resetCamera(),
+                theme
         ));
 
         int barH = ChunkViewportRenderer.bottomBarHeight(viewW);
@@ -253,24 +256,25 @@ public final class OrePreviewScreen extends CompatScreen {
         addRenderableWidget(new FlatButton(prevX, ctrlY, arrowW, ctrlH, Component.literal("<"), btn -> {
             biomeDropdownOpen = false;
             stepBiome(-1);
-        }));
+        }, theme));
 
         this.biomeLabelButton = addRenderableWidget(new FlatButton(
                 biomeX, ctrlY, biomeW, ctrlH,
                 Component.literal(currentBiomeButtonLabel()),
-                btn -> toggleBiomeDropdown()
+                btn -> toggleBiomeDropdown(),
+                theme
         ));
 
         addRenderableWidget(new FlatButton(nextX, ctrlY, arrowW, ctrlH, Component.literal(">"), btn -> {
             biomeDropdownOpen = false;
             stepBiome(1);
-        }));
+        }, theme));
 
         addRenderableWidget(new FlatButton(regenX, ctrlY, regenW, ctrlH, Component.literal("Regenerate"), btn -> {
             biomeDropdownOpen = false;
             chunkAttemptOffset++;
             triggerBiomeChunkSearch();
-        }));
+        }, theme));
 
         this.dropW = Math.max(biomeW + arrowW * 2 + ctrlGap * 2, 180);
         this.dropX = Mth.clamp(prevX, viewX + INNER_PAD, viewX + viewW - INNER_PAD - dropW);
@@ -293,17 +297,18 @@ public final class OrePreviewScreen extends CompatScreen {
         int loadW = 104;
         int saveW = 96;
         int overW = 74;
-        addRenderableWidget(new FlatButton(OUTER_PAD, footerY, loadW, 20, Component.literal("Load Datapack..."), btn -> openLoadModal()));
-        addRenderableWidget(new FlatButton(OUTER_PAD + loadW + GAP, footerY, saveW, 20, Component.literal("Save as New..."), btn -> openSaveNewModal()));
+        addRenderableWidget(new FlatButton(OUTER_PAD, footerY, loadW, 20, Component.literal("Load Datapack..."), btn -> openLoadModal(), theme));
+        addRenderableWidget(new FlatButton(OUTER_PAD + loadW + GAP, footerY, saveW, 20, Component.literal("Save as New..."), btn -> openSaveNewModal(), theme));
 
         this.overwriteButton = addRenderableWidget(new FlatButton(
                 OUTER_PAD + loadW + GAP + saveW + GAP, footerY, overW, 20,
                 Component.literal("Overwrite"),
-                btn -> overwriteActiveDatapack()
+                btn -> overwriteActiveDatapack(),
+                theme
         ));
         this.overwriteButton.active = activeDatapack != null;
 
-        addRenderableWidget(new FlatButton(this.width - OUTER_PAD - 72, footerY, 72, 20, Component.translatable("gui.done"), btn -> onClose(), true));
+        addRenderableWidget(new FlatButton(this.width - OUTER_PAD - 72, footerY, 72, 20, Component.translatable("gui.done"), btn -> onClose(), theme, true));
 
         rebuildExpandedInputs();
         buildModalWidgets();
@@ -365,7 +370,7 @@ public final class OrePreviewScreen extends CompatScreen {
                     filter.setFilterEnabled(!filter.isFilterEnabled());
                     btn.setMessage(Component.literal(filter.isFilterEnabled() ? "Filter: ON" : "Filter: OFF"));
                     resimulateOresOnly();
-                }));
+                }, theme));
 
         boolean isHighlighted = highlightedFilterIndex == expandedFilterIndex;
         expandedSoloBtn = addRenderableWidget(new FlatButton(
@@ -374,7 +379,7 @@ public final class OrePreviewScreen extends CompatScreen {
                 btn -> {
                     highlightedFilterIndex = (highlightedFilterIndex == expandedFilterIndex) ? -1 : expandedFilterIndex;
                     btn.setMessage(Component.literal(highlightedFilterIndex == expandedFilterIndex ? "Highlight: ON" : "Highlight"));
-                }));
+                }, theme));
 
         expandedResetBtn = addRenderableWidget(new FlatButton(
                 innerX + b1W + b2W + btnGap * 2, btnY, b3W, 16,
@@ -383,7 +388,7 @@ public final class OrePreviewScreen extends CompatScreen {
                     filter.reset();
                     rebuildExpandedInputs();
                     resimulateOresOnly();
-                }));
+                }, theme));
 
         double[] values = {
                 filter.minTemp(), filter.maxTemp(),
@@ -499,8 +504,8 @@ public final class OrePreviewScreen extends CompatScreen {
             modalPackDescBox.setValue("Custom Rock and Stone ore distribution");
             addRenderableWidget(modalPackDescBox);
 
-            addRenderableWidget(new FlatButton(mx + 12, my + modalH - 28, 100, 20, Component.literal("Save & Apply"), btn -> confirmSaveNewDatapack(), true));
-            addRenderableWidget(new FlatButton(mx + modalW - 84, my + modalH - 28, 72, 20, Component.translatable("gui.cancel"), btn -> closeModal()));
+            addRenderableWidget(new FlatButton(mx + 12, my + modalH - 28, 100, 20, Component.literal("Save & Apply"), btn -> confirmSaveNewDatapack(), theme, true));
+            addRenderableWidget(new FlatButton(mx + modalW - 84, my + modalH - 28, 72, 20, Component.translatable("gui.cancel"), btn -> closeModal(), theme));
         } else if (modalMode == ModalMode.LOAD_PACK) {
             int rowY = my + 28;
             int maxRows = Math.min(availablePacks.size(), 5);
@@ -514,15 +519,15 @@ public final class OrePreviewScreen extends CompatScreen {
                     } catch (IOException e) {
                         setStatus("Failed to load: " + e.getMessage(), 0xFFFF8888);
                     }
-                }));
+                }, theme));
             }
             addRenderableWidget(new FlatButton(mx + 12, my + modalH - 28, 92, 20, Component.literal("Open Folder"), btn -> {
                 Path dir = ((CreateWorldScreenAccessor) parent).rockandstone$getTempDataPackDir();
                 if (dir != null) {
                     Util.getPlatform().openFile(dir.toFile());
                 }
-            }));
-            addRenderableWidget(new FlatButton(mx + modalW - 84, my + modalH - 28, 72, 20, Component.translatable("gui.cancel"), btn -> closeModal()));
+            }, theme));
+            addRenderableWidget(new FlatButton(mx + modalW - 84, my + modalH - 28, 72, 20, Component.translatable("gui.cancel"), btn -> closeModal(), theme));
         }
     }
 
@@ -676,17 +681,17 @@ public final class OrePreviewScreen extends CompatScreen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        GuiCompat.fillGradient(graphics, 0, 0, this.width, this.height, 0xFF101218, 0xFF0B0D12);
+        GuiCompat.fillGradient(graphics, 0, 0, this.width, this.height, theme.backdropTop, theme.backdropBottom);
 
-        GuiCompat.fill(graphics, 0, 0, this.width, HEADER_H, 0xFF161A22);
-        GuiCompat.hLine(graphics, 0, this.width, HEADER_H - 1, 0xFF31394A);
-        GuiCompat.drawString(graphics, this.font, this.title, OUTER_PAD, 5, 0xFFF0F4FC, true);
+        GuiCompat.fill(graphics, 0, 0, this.width, HEADER_H, theme.barBackground);
+        GuiCompat.hLine(graphics, 0, this.width, HEADER_H - 1, theme.barBorder);
+        GuiCompat.drawString(graphics, this.font, this.title, OUTER_PAD, 5, theme.textPrimary, true);
 
         String packBadge = activeDatapack != null ? ("Pack: " + activeDatapack.displayName()) : "Pack: Built-in Defaults";
-        GuiCompat.drawString(graphics, this.font, packBadge, OUTER_PAD, 17, 0xFF8FA0BF, false);
+        GuiCompat.drawString(graphics, this.font, packBadge, OUTER_PAD, 17, theme.textMuted, false);
 
         List<Component> viewportTooltip = viewport.render(
-                graphics, this.font,
+                graphics, this.font, theme,
                 viewX, viewY, viewW, viewH,
                 biomeDropdownOpen ? -1 : mouseX, biomeDropdownOpen ? -1 : mouseY,
                 currentSample,
@@ -695,13 +700,13 @@ public final class OrePreviewScreen extends CompatScreen {
                 loadingChunk
         );
 
-        GuiCompat.fill(graphics, rightX, rightY, rightX + rightW, rightY + rightH, 0xFF13161E);
-        GuiCompat.renderOutline(graphics, rightX, rightY, rightW, rightH, 0xFF3A4152);
+        GuiCompat.fill(graphics, rightX, rightY, rightX + rightW, rightY + rightH, theme.panelBackground);
+        GuiCompat.renderOutline(graphics, rightX, rightY, rightW, rightH, theme.panelBorder);
         List<Component> accordionTooltip = renderOreAccordionList(graphics, mouseX, mouseY);
 
         int footerTop = this.height - FOOTER_H;
-        GuiCompat.fill(graphics, 0, footerTop, this.width, this.height, 0xFF161A22);
-        GuiCompat.hLine(graphics, 0, this.width, footerTop, 0xFF31394A);
+        GuiCompat.fill(graphics, 0, footerTop, this.width, this.height, theme.barBackground);
+        GuiCompat.hLine(graphics, 0, this.width, footerTop, theme.barBorder);
 
         if (statusMessage != null && System.currentTimeMillis() < statusExpiresAtMs) {
             int statusX = OUTER_PAD + 104 + GAP + 96 + GAP + 74 + GAP + 4;
@@ -727,8 +732,8 @@ public final class OrePreviewScreen extends CompatScreen {
     }
 
     private void renderBiomeDropdown(GuiGraphics graphics, int mouseX, int mouseY) {
-        GuiCompat.fill(graphics, dropX, dropY, dropX + dropW, dropY + dropH, 0xF8171C27);
-        GuiCompat.renderOutline(graphics, dropX, dropY, dropW, dropH, 0xFF5D76A8);
+        GuiCompat.fill(graphics, dropX, dropY, dropX + dropW, dropY + dropH, theme.dropdownBackground);
+        GuiCompat.renderOutline(graphics, dropX, dropY, dropW, dropH, theme.dropdownBorder);
 
         int innerTop = dropY + 3;
         int innerBottom = dropY + dropH - 3;
@@ -750,9 +755,9 @@ public final class OrePreviewScreen extends CompatScreen {
                     && mouseY >= Math.max(ry, innerTop) && mouseY < Math.min(ry + DROPDOWN_ROW_H, innerBottom);
 
             if (selected) {
-                GuiCompat.fill(graphics, rowX, ry, rowX + rowW, ry + DROPDOWN_ROW_H, 0xFF283A57);
+                GuiCompat.fill(graphics, rowX, ry, rowX + rowW, ry + DROPDOWN_ROW_H, theme.dropdownSelected);
             } else if (hovered) {
-                GuiCompat.fill(graphics, rowX, ry, rowX + rowW, ry + DROPDOWN_ROW_H, 0xFF232B3B);
+                GuiCompat.fill(graphics, rowX, ry, rowX + rowW, ry + DROPDOWN_ROW_H, theme.dropdownHover);
             }
 
             String label = formatBiomeDropdownLabel(overworldBiomes.get(i));
@@ -760,7 +765,7 @@ public final class OrePreviewScreen extends CompatScreen {
             if (this.font.width(label) > maxTextW) {
                 label = this.font.plainSubstrByWidth(label, maxTextW - 5) + "..";
             }
-            int textColor = selected ? 0xFFFFFFFF : (hovered ? 0xFFEAF0FA : 0xFFC5CEE0);
+            int textColor = selected ? 0xFFFFFFFF : (hovered ? theme.textPrimary : theme.textSecondary);
             GuiCompat.drawString(graphics, this.font, label, rowX + 4, ry + 4, textColor, false);
         }
 
@@ -768,11 +773,11 @@ public final class OrePreviewScreen extends CompatScreen {
 
         if (hasScrollbar) {
             int trackX = dropX + dropW - 3 - scrollBarW;
-            GuiCompat.fill(graphics, trackX, innerTop, trackX + scrollBarW, innerBottom, 0xFF10141C);
+            GuiCompat.fill(graphics, trackX, innerTop, trackX + scrollBarW, innerBottom, theme.scrollbarTrack);
             int thumbH = Math.max(14, (visibleH * visibleH) / totalH);
             int maxScroll = Math.max(1, totalH - visibleH);
             int thumbY = innerTop + ((visibleH - thumbH) * biomeDropdownScroll) / maxScroll;
-            GuiCompat.fill(graphics, trackX, thumbY, trackX + scrollBarW, thumbY + thumbH, 0xFF566B92);
+            GuiCompat.fill(graphics, trackX, thumbY, trackX + scrollBarW, thumbY + thumbH, theme.scrollbarThumb);
         }
     }
 
@@ -793,12 +798,12 @@ public final class OrePreviewScreen extends CompatScreen {
                     && mouseX >= rowX && mouseX < rowX + rowW
                     && mouseY >= Math.max(curY, listTopY) && mouseY < Math.min(curY + ACCORDION_HEADER_H, listBottomY);
 
-            int bg = isExpanded ? 0xFF252D3D : (hovered ? 0xFF1F2633 : 0xFF181C26);
+            int bg = isExpanded ? theme.accordionHeaderExpanded : (hovered ? theme.accordionHeaderHover : theme.accordionHeader);
             GuiCompat.fill(graphics, rowX, curY, rowX + rowW, curY + ACCORDION_HEADER_H, bg);
-            GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_HEADER_H, isExpanded ? 0xFF5674A8 : 0xFF2B3242);
+            GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_HEADER_H, isExpanded ? theme.accordionBorderExpanded : theme.subPanelBorder);
 
             String chevron = isExpanded ? "v" : ">";
-            GuiCompat.drawString(graphics, this.font, chevron, rowX + 6, curY + 7, 0xFFAAB6CC, false);
+            GuiCompat.drawString(graphics, this.font, chevron, rowX + 6, curY + 7, theme.textMuted, false);
             GuiCompat.fill(graphics, rowX + 16, curY + 6, rowX + 26, curY + 16, filter.colorArgb());
             GuiCompat.renderOutline(graphics, rowX + 16, curY + 6, 10, 10, 0xAA000000);
 
@@ -807,20 +812,20 @@ public final class OrePreviewScreen extends CompatScreen {
             if (this.font.width(title) > maxTitleW) {
                 title = this.font.plainSubstrByWidth(title, maxTitleW - 6) + "...";
             }
-            GuiCompat.drawString(graphics, this.font, title, rowX + 30, curY + 7, 0xFFE8EEF8, false);
+            GuiCompat.drawString(graphics, this.font, title, rowX + 30, curY + 7, theme.textPrimary, false);
 
             ChunkOreSample.OreStats st = currentSample != null ? currentSample.stats().get(filter.featurePath()) : null;
             String badge;
             int badgeColor;
             if (!filter.isFilterEnabled()) {
                 badge = "Vanilla";
-                badgeColor = 0xFF8C97AB;
+                badgeColor = theme.statusVanilla;
             } else if (st != null && st.climateMatches()) {
                 badge = "Spawns";
-                badgeColor = 0xFF66E088;
+                badgeColor = theme.statusSpawns;
             } else {
                 badge = "Excluded";
-                badgeColor = 0xFFD9A66C;
+                badgeColor = theme.statusExcluded;
             }
             int badgeW = this.font.width(badge);
             GuiCompat.drawString(graphics, this.font, badge, rowX + rowW - badgeW - 6, curY + 7, badgeColor, false);
@@ -828,8 +833,8 @@ public final class OrePreviewScreen extends CompatScreen {
             curY += ACCORDION_HEADER_H;
 
             if (isExpanded) {
-                GuiCompat.fill(graphics, rowX, curY, rowX + rowW, curY + ACCORDION_BODY_H, 0xFF141821);
-                GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_BODY_H, 0xFF39465E);
+                GuiCompat.fill(graphics, rowX, curY, rowX + rowW, curY + ACCORDION_BODY_H, theme.accordionBody);
+                GuiCompat.renderOutline(graphics, rowX, curY, rowW, ACCORDION_BODY_H, theme.accordionBodyBorder);
 
                 String[] labels = {"Temp", "Humid", "Ero", "Cont", "PV"};
                 String[] fullNames = {
@@ -856,14 +861,14 @@ public final class OrePreviewScreen extends CompatScreen {
                     boolean labelHovered = modalMode == ModalMode.NONE && !biomeDropdownOpen
                             && mouseX >= innerX && mouseX < innerX + labelW
                             && mouseY >= Math.max(ry, listTopY) && mouseY < Math.min(ry + 16, listBottomY);
-                    int labelColor = labelHovered ? 0xFFFFFFFF : (inRange ? 0xFFA6E3B5 : 0xFFE8B878);
+                    int labelColor = labelHovered ? 0xFFFFFFFF : (inRange ? theme.statusSpawns : theme.statusExcluded);
                     GuiCompat.drawString(graphics, this.font, labels[r], innerX, ry + 4, labelColor, false);
-                    GuiCompat.drawString(graphics, this.font, "..", toX, ry + 4, 0xFF8C97AB, false);
+                    GuiCompat.drawString(graphics, this.font, "..", toX, ry + 4, theme.textMuted, false);
                     if (labelHovered) {
                         hoveredParamTip = List.of(
-                                Component.literal(fullNames[r]).withStyle(s -> s.withColor(0xA6D4FF)),
+                                Component.literal(fullNames[r]).withStyle(s -> s.withColor(theme.textHighlight & 0xFFFFFF)),
                                 Component.literal(String.format(Locale.ROOT, "Chunk value: %.3f", chunkVals[r]))
-                                        .withStyle(s -> s.withColor(inRange ? 0xA6E3B5 : 0xE8B878))
+                                        .withStyle(s -> s.withColor((inRange ? theme.statusSpawns : theme.statusExcluded) & 0xFFFFFF))
                         );
                     }
                 }
@@ -878,24 +883,24 @@ public final class OrePreviewScreen extends CompatScreen {
     }
 
     private void renderModalFrame(GuiGraphics graphics) {
-        GuiCompat.fill(graphics, 0, 0, this.width, this.height, 0xAA000000);
+        GuiCompat.fill(graphics, 0, 0, this.width, this.height, theme.modalScrim);
         int modalW = Math.min(300, this.width - 40);
         int modalH = modalMode == ModalMode.SAVE_NEW ? 140 : 175;
         int mx = (this.width - modalW) / 2;
         int my = (this.height - modalH) / 2;
 
-        GuiCompat.fill(graphics, mx, my, mx + modalW, my + modalH, 0xF51A1F2B);
-        GuiCompat.renderOutline(graphics, mx, my, modalW, modalH, 0xFF5D76A8);
+        GuiCompat.fill(graphics, mx, my, mx + modalW, my + modalH, theme.modalBackground);
+        GuiCompat.renderOutline(graphics, mx, my, modalW, modalH, theme.modalBorder);
 
         if (modalMode == ModalMode.SAVE_NEW) {
-            GuiCompat.drawString(graphics, this.font, "Save as New Datapack", mx + 12, my + 10, 0xFFF0F4FC, true);
-            GuiCompat.drawString(graphics, this.font, "Pack Folder Name:", mx + 12, my + 26, 0xFFB0BCD4, false);
-            GuiCompat.drawString(graphics, this.font, "Description:", mx + 12, my + 64, 0xFFB0BCD4, false);
+            GuiCompat.drawString(graphics, this.font, "Save as New Datapack", mx + 12, my + 10, theme.textPrimary, true);
+            GuiCompat.drawString(graphics, this.font, "Pack Folder Name:", mx + 12, my + 26, theme.textMuted, false);
+            GuiCompat.drawString(graphics, this.font, "Description:", mx + 12, my + 64, theme.textMuted, false);
         } else if (modalMode == ModalMode.LOAD_PACK) {
-            GuiCompat.drawString(graphics, this.font, "Load Datapack", mx + 12, my + 10, 0xFFF0F4FC, true);
+            GuiCompat.drawString(graphics, this.font, "Load Datapack", mx + 12, my + 10, theme.textPrimary, true);
             if (availablePacks.isEmpty()) {
                 GuiCompat.drawCenteredString(graphics, this.font, "No custom datapacks found in temp folder.",
-                        mx + modalW / 2, my + 74, 0xFF9EA9BF);
+                        mx + modalW / 2, my + 74, theme.textMuted);
             }
         }
     }
