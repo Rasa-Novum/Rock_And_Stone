@@ -8,9 +8,11 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
 import net.rasanovum.rockandstone.RockAndStone;
+import net.rasanovum.rockandstone.compat.create.CreateCompat;
 import net.rasanovum.rockandstone.loaders.neoforge.worldgen.SurfaceSampleFeature;
 import net.rasanovum.rockandstone.util.AdvancementTrigger;
 import net.rasanovum.rockandstone.util.DynamicOreRequirements;
+import net.rasanovum.rosetta.loaders.Platform;
 import net.rasanovum.rosetta.registry.RegistrationContext;
 import net.rasanovum.rosetta.util.RegistryCompat;
 
@@ -18,6 +20,7 @@ import net.rasanovum.rosetta.util.RegistryCompat;
 public final class NeoForgeMain {
     public NeoForgeMain(IEventBus modEventBus) {
         RockAndStone.REGISTRAR.register(BuiltInRegistries.FEATURE, "surface_samples", SurfaceSampleFeature::new);
+        if (Platform.INSTANCE.isModLoaded("create")) CreateCompat.register(modEventBus);
         RockAndStone.REGISTRAR.register(RegistrationContext.create(modEventBus));
         RockAndStone.initialize();
         if (FMLEnvironment.dist.isClient()) {

@@ -1,5 +1,6 @@
 package net.rasanovum.rockandstone.client.preview.ui;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -153,7 +154,11 @@ public final class CoreSampleBookScreen extends CompatScreen {
         String rt = Component.translatable("screen.rockandstone.sample_findings").getString();
         GuiCompat.drawString(g, font, rt, (rx + re - font.width(rt)) / 2, topPos + 35, INK, false);
         GuiCompat.fill(g, rx, topPos + 45, re, topPos + 46, RULE);
-        GuiCompat.drawString(g, font, Component.translatable("screen.rockandstone.sample_yield", data.sampleYield()).getString(), rx, topPos + 50, SUB, false);
+        String yt = Component.translatable("screen.rockandstone.sample_yield", data.sampleYield()).getString();
+        GuiCompat.drawString(g, font, yt, rx, topPos + 50, SUB, false);
+        if (mx >= rx && mx <= rx + font.width(yt) && my >= topPos + 49 && my <= topPos + 59) {
+            tip = List.of(Component.translatable("tooltip.rockandstone.sample_yield").withStyle(ChatFormatting.GRAY));
+        }
 
         listScroll = Mth.clamp(listScroll, 0, Math.max(0, filters.size() * ROW_H - 99));
         PreviewScrollbar.Metrics m = sb();

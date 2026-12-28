@@ -19,6 +19,7 @@ import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.rasanovum.rockandstone.RockAndStone;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.util.DynamicOreRequirements;
+import net.rasanovum.rosetta.loaders.Platform;
 import net.rasanovum.rosetta.registry.RegistrationContext;
 import net.rasanovum.rosetta.util.RegistryCompat;
 
@@ -28,7 +29,13 @@ import java.util.concurrent.Executor;
 public final class FabricMain implements ModInitializer {
     @Override
     public void onInitialize() {
+        //? if <1.21 {
+        /*if (Platform.INSTANCE.isModLoaded("create")) net.rasanovum.rockandstone.compat.create.CreateCompat.registerBeforeFlush();
+        *///?}
         RockAndStone.REGISTRAR.register(RegistrationContext.create());
+        //? if <1.21 {
+        /*if (Platform.INSTANCE.isModLoaded("create")) net.rasanovum.rockandstone.compat.create.CreateCompat.registerAfterFlush();
+        *///?}
         RockAndStone.initialize();
         RockAndStone.registerAdvancementTrigger();
         registerDataPackListener();

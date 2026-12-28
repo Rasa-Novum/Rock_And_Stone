@@ -23,6 +23,9 @@ configure<BasePluginExtension> {
 repositories {
     mavenCentral()
     maven("https://maven.parchmentmc.org")
+    maven("https://maven.createmod.net")
+    maven("https://maven.ithundxr.dev/mirror")
+    maven("https://maven.ithundxr.dev/snapshots")
 }
 
 configure<JavaPluginExtension> {
@@ -87,6 +90,55 @@ val generateCoreSampleModels = tasks.register("generateCoreSampleModels") {
             """{"predicate":{"rockandstone:band_mask":${"%.5f".format(java.util.Locale.ROOT, (c - 0.5) / 32.0)}},"model":"rockandstone:item/core_sample/$name"}"""
         }
         base.resolve("core_sample.json").writeText("""{"parent":"rockandstone:item/core_sample_base","overrides":[${ov.joinToString(",")}]}""")
+
+        val res = outDir.get().asFile
+        fun writeJson(rel: String, body: String) = res.resolve(rel).apply { parentFile.mkdirs() }.writeText(body)
+        fun cf(t: String, u: String, rot: Int = 0) = """{"uv":[$u],"texture":"#$t"${if (rot != 0) ""","rotation":$rot""" else ""}}"""
+        fun bx(fr: String, to: String, extra: String = "", vararg fs: Pair<String, String>) =
+            """{"from":[$fr],"to":[$to],${if (extra.isNotEmpty()) "$extra," else ""}"faces":{${fs.joinToString(",") { (k, v) -> "\"$k\":$v" }}}}"""
+        fun sides4(y0: Int, y1: Int, v0: Int, v1: Int) = arrayOf("north","east","south","west").map { it to cf("4","0,$v0,16,$v1") }.toTypedArray()
+        fun tube(y0: Int, y1: Int, u0: Int, u1: Int, v0: Int, v1: Int) = listOf(
+            bx("5,$y0,5","11,$y1,5","","north" to cf("bit","$u0,$v0,$u1,$v1"),"south" to cf("bit","$u1,$v0,$u0,$v1")),
+            bx("5,$y0,11","11,$y1,11","","north" to cf("bit","$u1,$v0,$u0,$v1"),"south" to cf("bit","$u0,$v0,$u1,$v1")),
+            bx("5,$y0,5","5,$y1,11","","east" to cf("bit","$u1,$v0,$u0,$v1"),"west" to cf("bit","$u0,$v0,$u1,$v1")),
+            bx("11,$y0,5","11,$y1,11","","east" to cf("bit","$u0,$v0,$u1,$v1"),"west" to cf("bit","$u1,$v0,$u0,$v1"))
+        )
+        fun ring5(y: Int, face: String, invZ: Boolean) = listOf(
+            bx("0,$y,0","16,$y,5","",face to cf("11",if (invZ) "0,11,16,16" else "0,0,16,5")),
+            bx("0,$y,11","16,$y,16","",face to cf("11",if (invZ) "0,0,16,5" else "0,11,16,16")),
+            bx("0,$y,5","5,$y,11","",face to cf("11","0,5,5,11")),
+            bx("11,$y,5","16,$y,11","",face to cf("11","11,5,16,11")),
+            bx("5,$y,5","11,$y,11","",face to cf("11","5,4,11,5"))
+        )
+        val drillPfx = "assets/rockandstone/models/block/mechanical_core_drill"
+        val blockElems = listOf(bx("0,10,0","16,16,16","",*sides4(10,16,0,6),"down" to cf("2","0,0,16,16"))) + ring5(16,"up",false) +
+            listOf(bx("0,2,0","16,6,16","",*sides4(2,6,10,14),"up" to cf("2","0,0,16,16"))) + ring5(2,"down",true) + listOf(
+            bx("0,6,0","0.1,10,16","","east" to cf("4","0,6,16,10"),"west" to cf("4","0,6,16,10")),
+            bx("15.9,6,0","16,10,16","","east" to cf("4","0,6,16,10"),"west" to cf("4","0,6,16,10")),
+            bx("0,6,15.9","16,10,16","","north" to cf("4","0,6,16,10"),"south" to cf("4","0,6,16,10")),
+            bx("0,6,0","16,10,0.1","","north" to cf("4","0,6,16,10"),"south" to cf("4","0,6,16,10"))
+        )
+        val baseTex = """"2":"block/spruce_log_top","4":"create:block/mixer_base_side","11":"create:block/mechanical_press_top","particle":"create:block/mixer_base_side""""
+        writeJson("$drillPfx/block.json","""{"parent":"block/block","ambientocclusion":false,"render_type":"minecraft:cutout","textures":{$baseTex},"elements":[${blockElems.joinToString(",")}]}""")
+        writeJson("$drillPfx/collar.json","""{"parent":"block/block","ambientocclusion":false,"textures":{"bore":"rockandstone:block/mechanical_core_drill_bore","particle":"rockandstone:block/mechanical_core_drill_bore"},"elements":[${bx("5.02,16.04,5.02","10.98,16.04,10.98","\"shade\":false","up" to cf("bore","5,5,11,11"))},${bx("5.02,1.96,5.02","10.98,1.96,10.98","\"shade\":false","down" to cf("bore","5,5,11,11"))}]}""")
+        writeJson("$drillPfx/head.json","""{"parent":"block/block","ambientocclusion":false,"render_type":"minecraft:cutout","textures":{"bit":"rockandstone:block/mechanical_core_drill_bit","particle":"rockandstone:block/mechanical_core_drill_bit"},"elements":[${(tube(-4,12,0,6,0,16)+tube(12,28,6,12,0,16)).joinToString(",")}]}""")
+        fun gearBar(rot: Int) = bx("-1,13.5,6.5","17,16.5,9.5",if (rot != 0) """"rotation":{"angle":$rot,"axis":"y","origin":[8,15,8]}""" else "",
+            "north" to cf("cog","7,8,16,9.5"),"east" to cf("cog","5,8,6.5,9.5"),"south" to cf("cog","7,8,16,9.5"),"west" to cf("cog","5,8,6.5,9.5"),"up" to cf("cog","7,6,16,7.5"),"down" to cf("cog","7,6,16,7.5"))
+        val itemElems = listOf(
+            bx("0,17,0","16,23,16","",*sides4(17,23,0,6),"up" to cf("11","0,0,16,16"),"down" to cf("2","0,0,16,16")),
+            bx("0,9,0","16,13,16","",*sides4(9,13,10,14),"up" to cf("2","0,0,16,16"),"down" to cf("11","0,0,16,16")),
+            bx("5.02,23.02,5.02","10.98,23.02,10.98","\"shade\":false","up" to cf("bore","5,5,11,11")),
+            bx("5.02,8.98,5.02","10.98,8.98,10.98","\"shade\":false","down" to cf("bore","5,5,11,11")),
+            gearBar(0), gearBar(45), gearBar(-45),
+            bx("6.5,13.5,-1","9.5,16.5,17","","north" to cf("cog","5,8,6.5,9.5"),"east" to cf("cog","7,8,16,9.5"),"south" to cf("cog","5,8,6.5,9.5"),"west" to cf("cog","7,8,16,9.5"),"up" to cf("cog","7,6,16,7.5",90),"down" to cf("cog","7,6,16,7.5",90)),
+            bx("2,13.55,2","14,16.45,14","",*arrayOf("north","east","south","west").map { it to cf("cog","0,6,6,7.5") }.toTypedArray(),"up" to cf("cog","4,0,10,6"),"down" to cf("cog","4,0,10,6"))
+        ) + tube(1,9,0,6,8,16) + tube(23,31,6,12,0,8)
+        val itemDisp = """"thirdperson_righthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.375,0.375,0.375]},"thirdperson_lefthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.375,0.375,0.375]},"firstperson_righthand":{"rotation":[0,45,0],"scale":[0.4,0.4,0.4]},"firstperson_lefthand":{"rotation":[0,225,0],"scale":[0.4,0.4,0.4]},"ground":{"translation":[0,3,0],"scale":[0.25,0.25,0.25]},"gui":{"rotation":[30,225,0],"translation":[0,-2.25,0],"scale":[0.45,0.45,0.45]},"fixed":{"translation":[0,-3,0],"scale":[0.5,0.5,0.5]}"""
+        writeJson("assets/rockandstone/models/item/mechanical_core_drill.json","""{"parent":"block/block","ambientocclusion":false,"render_type":"minecraft:cutout","textures":{$baseTex,"cog":"create:block/cogwheel","bit":"rockandstone:block/mechanical_core_drill_bit","bore":"rockandstone:block/mechanical_core_drill_bore"},"elements":[${itemElems.joinToString(",")}],"display":{$itemDisp}}""")
+        writeJson("assets/rockandstone/models/block/core_sample_cap.json","""{"textures":{"particle":"minecraft:block/stone"}}""")
+        writeJson("assets/rockandstone/blockstates/core_sample_cap.json","""{"variants":{"":{"model":"rockandstone:block/core_sample_cap"}}}""")
+        writeJson("assets/rockandstone/blockstates/mechanical_core_drill.json","""{"variants":{"":{"model":"rockandstone:block/mechanical_core_drill/block"}}}""")
+        writeJson("data/rockandstone/${if (mc == "1.20.1") "loot_tables" else "loot_table"}/blocks/mechanical_core_drill.json","""{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"rockandstone:mechanical_core_drill"}],"conditions":[{"condition":"minecraft:survives_explosion"}]}]}""")
     }
 }
 

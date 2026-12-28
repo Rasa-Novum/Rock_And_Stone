@@ -16,6 +16,14 @@ public class RockAndStoneConfig extends MidnightConfig {
     @Entry public static PreviewRenderStyle previewRenderStyle = PreviewRenderStyle.BILLBOARD;
     @Entry(min = 1, max = 100, isSlider = true) public static int coreDrillMinYield = 20;
     @Entry(min = 1, max = 100, isSlider = true) public static int coreDrillMaxYield = 40;
+    //? if >=1.21 {
+    @Condition(requiredModId = "create")
+    //?}
+    @Entry(min = 1, max = 100, isSlider = true) public static int mechanicalCoreDrillMinYield = 65;
+    //? if >=1.21 {
+    @Condition(requiredModId = "create")
+    //?}
+    @Entry(min = 1, max = 100, isSlider = true) public static int mechanicalCoreDrillMaxYield = 100;
     @Entry(min = 1, max = 100, isSlider = true) public static int coreSampleDetailYield = 70;
     //? if <1.21 {
     /*@Hidden

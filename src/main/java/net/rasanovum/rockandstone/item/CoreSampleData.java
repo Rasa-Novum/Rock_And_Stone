@@ -47,6 +47,12 @@ public record CoreSampleData(
         catch (RuntimeException e) { return fb; }
     }
 
+    public static ItemStack createSampleStack(ServerLevel level, BlockPos pos, BlockPos origin, int minYield, int maxYield) {
+        ItemStack sample = new ItemStack(net.rasanovum.rockandstone.RockAndStone.CORE_SAMPLE.get());
+        scanChunk(level, WorldCompat.chunkPosFromBlockPos(pos), origin, minYield, maxYield).write(sample);
+        return sample;
+    }
+
     @SuppressWarnings("unchecked")
     public static CoreSampleData scanChunk(ServerLevel level, ChunkPos pos, BlockPos origin, int minYield, int maxYield) {
         String dim = RegistryCompat.keyLocation(level.dimension()).toString();

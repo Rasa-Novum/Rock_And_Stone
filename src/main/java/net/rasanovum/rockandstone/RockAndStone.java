@@ -37,7 +37,7 @@ public final class RockAndStone {
     public static final RegistryHandle<CoreItems.Drill> CORE_DRILL =
             REGISTRAR.item("core_drill", CoreItems.Drill::new, new Item.Properties().stacksTo(1));
     public static final RegistryHandle<CoreItems.Sample> CORE_SAMPLE =
-            REGISTRAR.item("core_sample", CoreItems.Sample::new, new Item.Properties().stacksTo(1));
+            REGISTRAR.item("core_sample", CoreItems.Sample::new, new Item.Properties().stacksTo(16));
 
     static {
         REGISTRAR.creativeTab(CreativeModeTabs.TOOLS_AND_UTILITIES).add(CORE_DRILL);

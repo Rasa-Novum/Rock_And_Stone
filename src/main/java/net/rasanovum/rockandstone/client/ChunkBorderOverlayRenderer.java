@@ -8,25 +8,32 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.*;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
 import net.minecraft.world.phys.shapes.*;
 import net.rasanovum.rockandstone.RockAndStone;
-import net.rasanovum.rockandstone.item.CoreItems;
 import net.rasanovum.rosetta.event.*;
 import net.rasanovum.rosetta.util.*;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
+import java.util.*;
+import java.util.function.Supplier;
+
 public final class ChunkBorderOverlayRenderer {
     private static final float SIDE_H = 0.35f, ALPHA = 0.20f;
     private static final int[][] DIRS = {{-1,0, 0,0, 0,1}, {1,0, 1,1, 1,0}, {0,-1, 1,0, 0,0}, {0,1, 0,1, 1,1}};
+    private static final List<Supplier<? extends Item>> TRIGGERS = new ArrayList<>();
     private static volatile @Nullable ShaderInstance shader;
     private static boolean initialized;
+
+    public static void addTrigger(Supplier<? extends Item> item) { TRIGGERS.add(item); }
 
     public static void initialize() {
         if (initialized) return;
         initialized = true;
+        addTrigger(RockAndStone.CORE_DRILL::get);
         ClientShaderHooks.register(r -> r.register(RegistryCompat.getLocation(RockAndStone.MOD_ID, "chunk_border_overlay"),
                 DefaultVertexFormat.POSITION_TEX_COLOR, s -> shader = s));
         ClientRenderHooks.register(new ClientRenderHooks.Callbacks() {
@@ -34,10 +41,17 @@ public final class ChunkBorderOverlayRenderer {
         });
     }
 
+    private static boolean isHoldingTrigger(Player p) {
+        for (Supplier<? extends Item> s : TRIGGERS) {
+            Item it = s.get();
+            if (p.getMainHandItem().is(it) || p.getOffhandItem().is(it)) return true;
+        }
+        return false;
+    }
+
     private static void render(PoseStack ps, ClientLevel level, Player player) {
         ShaderInstance sh = shader;
-        CoreItems.Drill drill = RockAndStone.CORE_DRILL.get();
-        if (sh == null || (!player.getMainHandItem().is(drill) && !player.getOffhandItem().is(drill))) return;
+        if (sh == null || !isHoldingTrigger(player)) return;
 
         Vec3 cam = ClientCompat.cameraPosition(ClientCompat.mainCamera(Minecraft.getInstance()));
         int minX = SectionPos.blockToSectionCoord(player.getBlockX()) << 4, minZ = SectionPos.blockToSectionCoord(player.getBlockZ()) << 4;

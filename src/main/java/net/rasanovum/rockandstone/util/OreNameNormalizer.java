@@ -33,4 +33,13 @@ public final class OreNameNormalizer {
         }
         return normalized;
     }
+
+    public static String titleCase(String raw) {
+        StringBuilder sb = new StringBuilder();
+        for (String w : raw.split("[_/]")) if (!w.isEmpty()) {
+            if (!sb.isEmpty()) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1).toLowerCase(Locale.ROOT));
+        }
+        return sb.isEmpty() ? raw : sb.toString();
+    }
 }

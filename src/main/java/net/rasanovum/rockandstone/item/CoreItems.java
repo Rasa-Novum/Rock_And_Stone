@@ -11,7 +11,6 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import net.rasanovum.rockandstone.*;
 import net.rasanovum.rockandstone.client.CoreSampleClient;
-import net.rasanovum.rosetta.util.WorldCompat;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -34,9 +33,8 @@ public final class CoreItems {
             ItemStack held = player.getItemInHand(hand);
             if (!level.isClientSide && level instanceof ServerLevel sl) {
                 BlockPos pos = player.blockPosition();
-                ItemStack sample = new ItemStack(RockAndStone.CORE_SAMPLE.get());
-                CoreSampleData.scanChunk(sl, WorldCompat.chunkPosFromBlockPos(pos), pos,
-                        RockAndStoneConfig.coreDrillMinYield, RockAndStoneConfig.coreDrillMaxYield).write(sample);
+                ItemStack sample = CoreSampleData.createSampleStack(sl, pos, pos,
+                        RockAndStoneConfig.coreDrillMinYield, RockAndStoneConfig.coreDrillMaxYield);
                 if (!player.getInventory().add(sample)) player.drop(sample, false);
                 sl.playSound(null, pos, SoundEvents.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, SoundSource.PLAYERS, 0.8f, 1.05f);
                 player.getCooldowns().addCooldown(this, 20);
