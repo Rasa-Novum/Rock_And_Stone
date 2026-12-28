@@ -11,15 +11,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkAccess;
-//? if <1.21 {
-/*import net.minecraft.world.level.chunk.ChunkStatus;
-*///?} else {
-import net.minecraft.world.level.chunk.status.ChunkStatus;
-//?}
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseRouter;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
+import net.rasanovum.rosetta.util.EntityCompat;
+import net.rasanovum.rosetta.util.WorldCompat;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -28,7 +25,7 @@ public class OreScanner {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 
         dispatcher.register(Commands.literal("scanOresCurrentChunk")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> EntityCompat.hasPermission(source, 2))
                 .executes(context -> {
                     CommandSourceStack source = context.getSource();
                     ServerLevel world = source.getLevel();
@@ -63,9 +60,11 @@ public class OreScanner {
 
                     source.sendSystemMessage(Component.translatable("commands.rockandstone.scan"));
 
+                    int minY = WorldCompat.minBuildHeight(world);
+                    int maxY = WorldCompat.maxBuildHeight(world);
                     for (int x = -radius; x <= radius; x++) {
                         for (int z = -radius; z <= radius; z++) {
-                            for (int y = world.getMinBuildHeight(); y < world.getMaxBuildHeight(); y++) {
+                            for (int y = minY; y < maxY; y++) {
                                 BlockPos scanPos = playerPos.offset(x, y - playerPos.getY(), z);
                                 BlockState state = world.getBlockState(scanPos);
                                 Block block = state.getBlock();
@@ -83,7 +82,7 @@ public class OreScanner {
         );
 
         dispatcher.register(Commands.literal("scanOresChunkRadius")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> EntityCompat.hasPermission(source, 2))
                 .then(Commands.argument("radiusInChunks", IntegerArgumentType.integer(1, 32))
                         .executes(context -> {
                             CommandSourceStack source = context.getSource();
@@ -91,7 +90,11 @@ public class OreScanner {
                             int chunkRadius = IntegerArgumentType.getInteger(context, "radiusInChunks");
 
                             BlockPos centerPos = BlockPos.containing(source.getPosition());
-                            ChunkPos centerChunk = new ChunkPos(centerPos);
+                            ChunkPos centerChunk = WorldCompat.chunkPosFromBlockPos(centerPos);
+                            int centerChunkX = WorldCompat.chunkX(centerChunk);
+                            int centerChunkZ = WorldCompat.chunkZ(centerChunk);
+                            int minY = WorldCompat.minBuildHeight(world);
+                            int maxY = WorldCompat.maxBuildHeight(world);
 
                             Map<Block, Integer> oreCounts = new HashMap<>();
                             Component radiusMsg = Component.translatable("commands.rockandstone.radius_scan_message");
@@ -99,13 +102,10 @@ public class OreScanner {
 
                             for (int xOffset = -chunkRadius; xOffset <= chunkRadius; xOffset++) {
                                 for (int zOffset = -chunkRadius; zOffset <= chunkRadius; zOffset++) {
-                                    int targetChunkX = centerChunk.x + xOffset;
-                                    int targetChunkZ = centerChunk.z + zOffset;
-
-                                    ChunkAccess chunk = world.getChunkSource().getChunk(targetChunkX, targetChunkZ, ChunkStatus.FULL, false);
+                                    LevelChunk chunk = WorldCompat.getFullChunk(world, centerChunkX + xOffset, centerChunkZ + zOffset);
                                     if (chunk == null) continue;
 
-                                    for (int y = world.getMinBuildHeight(); y < world.getMaxBuildHeight(); y++) {
+                                    for (int y = minY; y < maxY; y++) {
                                         for (int x = 0; x < 16; x++) {
                                             for (int z = 0; z < 16; z++) {
                                                 BlockState state = chunk.getBlockState(new BlockPos(x, y, z));

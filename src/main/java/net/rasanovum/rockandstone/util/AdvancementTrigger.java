@@ -9,11 +9,12 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.rasanovum.rosetta.util.RegistryCompat;
 
 import java.util.Optional;
 
 public class AdvancementTrigger extends SimpleCriterionTrigger<AdvancementTrigger.TriggerInstance> {
-    public static final ResourceLocation ID = VersionUtils.fromNamespaceAndPath("rockandstone", "geological_hotspot");
+    public static final ResourceLocation ID = RegistryCompat.getLocation("rockandstone", "geological_hotspot");
 
     public static AdvancementTrigger register() {
         //? if <1.21 {

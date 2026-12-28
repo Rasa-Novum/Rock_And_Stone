@@ -1,20 +1,13 @@
-# Rock and Stone 0.7.0 Changelog:
+# Rock and Stone 0.8.0 Changelog:
 
-## Changes:
-
-- Rebalanced the default coal, iron, copper, gold, and lapis terrain filters.
-- Added an additive gold placer for high-erosion inland terrain.
 
 ### Features:
 
-- Vanilla + Modded ore removal through BiomeModifications.
-- Addition of "filtered" ores that are remapped using the modified noise filter to place only in regions matching specific climate/environment conditions.
-- Single chunk and radius ore scan commands to check distribution of ores.
-- Silent advancements track discovery of ore-rich regions for other mods without displaying entries, toasts, or chat announcements.
-- Noise filter values stored entirely in json files (in worldgen/placed_feature), replace values with whatever values suit the worldgen you are using and/or restrictions you want.
-- Filters can be made effectively unrestricted by using sufficiently wide min/max bounds such as `-8.0` to `8.0`.
-- Multiversion support through Stonecutter
+- Added an ore preview screen during world generation
+- Ore preview screen can show you an average sampled chunk from a given biome and displays a 3D representation of the distribution of ores in the sampled chunk, giving you a readout of what is present as well.
+- The preview screen also lets you load a datapack directly to see the distributions of those values, edit/create a set of values, and save as new or overwrite the values per ore.
+- The screen will grab all ores present in the game instance as well as biomes, allowing you to customize your ore distribution to your liking given your mod setup.
 
 ### Notes:
 
-- N/A
+- The chunk preview cannot properly display generation from custom chunk/world generators that do not extend `NoiseBasedChunkGenerator`.

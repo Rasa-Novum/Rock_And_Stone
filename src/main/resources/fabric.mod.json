@@ -14,18 +14,24 @@
 	"license": "RSL-1.0",
 	"icon": "assets/rockandstone/icon.png",
 	"mixins": [
-		"rockandstone.compat.mixins.json"
+		"rockandstone.compat.mixins.json",
+		"rockandstone.client.mixins.json"
 	],
 	"environment": "*",
 	"entrypoints": {
 		"main": [
 			"net.rasanovum.rockandstone.loaders.fabric.FabricMain"
+		],
+		"client": [
+			"net.rasanovum.rockandstone.loaders.fabric.FabricClient"
 		]
 	},
 	"depends": {
-		"fabricloader": ">=${fabric_loader_min_version}",
-		"minecraft": "~${minecraft_version}",
-		"java": ">=${java_version}",
-		"fabric-api": "*"
+		"fabricloader": ">=${fabric_loader_min}",
+		"minecraft": "~${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*",
+		"rosetta_library": ">=${rosetta}",
+		"rosetta_config": ">=${rosetta}"
 	}
 }

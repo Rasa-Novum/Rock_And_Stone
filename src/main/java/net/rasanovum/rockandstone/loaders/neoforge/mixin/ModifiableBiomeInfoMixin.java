@@ -11,12 +11,12 @@ import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.placement.PlacementModifier;
 import net.neoforged.neoforge.common.world.ModifiableBiomeInfo;
-import net.neoforged.fml.ModList;
 import net.rasanovum.rockandstone.RockAndStone;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.util.DynamicOreRequirements;
-import net.rasanovum.rockandstone.util.VersionUtils;
 import net.rasanovum.rockandstone.worldgen.NoiseFilterPlacementModifier;
+import net.rasanovum.rosetta.loaders.Platform;
+import net.rasanovum.rosetta.util.RegistryCompat;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -66,7 +66,7 @@ public abstract class ModifiableBiomeInfoMixin {
                     RockAndStone.LOGGER.debug("Removed {} and replaced with {}", targetLocation, customOrePath);
                 }
 
-                ResourceLocation customLocation = VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, customOrePath);
+                ResourceLocation customLocation = RegistryCompat.getLocation(RockAndStone.MOD_ID, customOrePath);
                 Holder<PlacedFeature> customHolder = placedFeatures.getHolder(customLocation).orElse(null);
                 if (customHolder == null) {
                     continue;
@@ -81,9 +81,9 @@ public abstract class ModifiableBiomeInfoMixin {
             }
         }
 
-        if (ModList.get().isLoaded("surfacesamples")) {
+        if (Platform.INSTANCE.isModLoaded("surfacesamples")) {
             ResourceLocation surfaceSamplesLocation =
-                    VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, "surface_samples");
+                    RegistryCompat.getLocation(RockAndStone.MOD_ID, "surface_samples");
             Holder<PlacedFeature> surfaceSamples = placedFeatures.getHolder(surfaceSamplesLocation).orElse(null);
             List<Holder<PlacedFeature>> topLayer = builder.getGenerationSettings()
                     .getFeatures(GenerationStep.Decoration.TOP_LAYER_MODIFICATION);

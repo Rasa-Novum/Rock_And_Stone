@@ -4,12 +4,8 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
 import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
 import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -23,9 +19,9 @@ import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.rasanovum.rockandstone.RockAndStone;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.util.DynamicOreRequirements;
-import net.rasanovum.rockandstone.util.OreScanner;
-import net.rasanovum.rockandstone.util.VersionUtils;
-import net.rasanovum.rockandstone.worldgen.NoiseFilterPlacementModifier;
+import net.rasanovum.rosetta.loaders.Platform;
+import net.rasanovum.rosetta.registry.RegistrationContext;
+import net.rasanovum.rosetta.util.RegistryCompat;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -33,19 +29,18 @@ import java.util.concurrent.Executor;
 public final class FabricMain implements ModInitializer {
     @Override
     public void onInitialize() {
-        RockAndStone.NOISE_FILTER_TYPE = Registry.register(
-                BuiltInRegistries.PLACEMENT_MODIFIER_TYPE,
-                VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, "noise_filter"),
-                NoiseFilterPlacementModifier.createType()
-        );
+        //? if <1.21 {
+        /*if (Platform.INSTANCE.isModLoaded("create")) net.rasanovum.rockandstone.compat.create.CreateCompat.registerBeforeFlush();
+        *///?}
+        RockAndStone.REGISTRAR.register(RegistrationContext.create());
+        //? if <1.21 {
+        /*if (Platform.INSTANCE.isModLoaded("create")) net.rasanovum.rockandstone.compat.create.CreateCompat.registerAfterFlush();
+        *///?}
         RockAndStone.initialize();
         RockAndStone.registerAdvancementTrigger();
         registerDataPackListener();
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-                OreScanner.register(dispatcher));
-
-        BiomeModifications.create(VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, "dynamic_ore_removal"))
+        BiomeModifications.create(RegistryCompat.getLocation(RockAndStone.MOD_ID, "dynamic_ore_removal"))
                 .add(ModificationPhase.POST_PROCESSING,
                         BiomeSelectors.foundInOverworld(),
                         context -> {
@@ -81,7 +76,7 @@ public final class FabricMain implements ModInitializer {
                         }
                 );
 
-        BiomeModifications.create(VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, "dynamic_ore_injector"))
+        BiomeModifications.create(RegistryCompat.getLocation(RockAndStone.MOD_ID, "dynamic_ore_injector"))
                 .add(ModificationPhase.ADDITIONS,
                         BiomeSelectors.foundInOverworld(),
                         context -> {
@@ -91,7 +86,7 @@ public final class FabricMain implements ModInitializer {
 
                             for (String customOrePath : DynamicOreRequirements.activeFilters().keySet()) {
                                 ResourceLocation customLocation =
-                                        VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, customOrePath);
+                                        RegistryCompat.getLocation(RockAndStone.MOD_ID, customOrePath);
                                 ResourceKey<PlacedFeature> customKey =
                                         ResourceKey.create(Registries.PLACED_FEATURE, customLocation);
 
@@ -102,8 +97,6 @@ public final class FabricMain implements ModInitializer {
                             }
                         }
                 );
-
-        ServerTickEvents.END_SERVER_TICK.register(RockAndStone::onServerTick);
     }
 
     private static void registerDataPackListener() {
@@ -112,7 +105,7 @@ public final class FabricMain implements ModInitializer {
 
             @Override
             public ResourceLocation getFabricId() {
-                return VersionUtils.fromNamespaceAndPath(RockAndStone.MOD_ID, "dynamic_ore_requirements");
+                return RegistryCompat.getLocation(RockAndStone.MOD_ID, "dynamic_ore_requirements");
             }
 
             @Override
