@@ -9,7 +9,7 @@ apply(from = rootProject.file("gradle/common.gradle.kts"))
 val mc = property("deps.minecraft").toString()
 val modern = mc.startsWith("26.")
 
-sourceSets.main.get().java.exclude("**/loaders/neoforge/**")
+sourceSets.main.get().java.exclude("**/loaders/neoforge/**", "**/compat/sable/**")
 if (mc != "1.20.1") sourceSets.main.get().java.exclude("**/compat/create/**")
 
 repositories {

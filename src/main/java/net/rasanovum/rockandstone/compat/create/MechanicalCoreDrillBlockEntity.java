@@ -19,6 +19,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.rasanovum.rockandstone.RockAndStoneConfig;
 import net.rasanovum.rockandstone.item.CoreSampleData;
+import net.rasanovum.rosetta.loaders.Platform;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 //? if fabric {
@@ -48,7 +50,18 @@ public class MechanicalCoreDrillBlockEntity extends KineticBlockEntity {
     public float getDrillDepth(float pt) { return Mth.lerp(pt, prevDrillDepth, drillDepth); }
     public float getSampleRise(float pt) { return Mth.lerp(pt, prevSampleRise, sampleRise); }
     public float getSpinAngleRadians(float pt) { return Mth.lerp(pt, prevSpinDeg, spinDeg) * ((float) Math.PI / 180f); }
-    public boolean hasSolidGround() { return level != null && !level.getBlockState(worldPosition.below()).getCollisionShape(level, worldPosition.below()).isEmpty(); }
+    public @Nullable BlockPos resolveGroundPos() {
+        if (level == null) return null;
+        //? if neoforge {
+        if (Platform.INSTANCE.isModLoaded("sable")) {
+            return net.rasanovum.rockandstone.compat.sable.SableCompat.resolveGroundPos(level, worldPosition);
+        }
+        //?}
+        BlockPos below = worldPosition.below();
+        return !level.getBlockState(below).getCollisionShape(level, below).isEmpty() ? below : null;
+    }
+
+    public boolean hasSolidGround() { return resolveGroundPos() != null; }
 
     public int getComparatorOutput() {
         if (!isHoldingSample()) return 0;
@@ -122,15 +135,16 @@ public class MechanicalCoreDrillBlockEntity extends KineticBlockEntity {
                 else if (powered && heldSample.isEmpty() && hasSolidGround()) { phase = DRILLING; progress = 0f; notifyStateChanged(); }
             }
             case DRILLING -> {
-                if (!hasSolidGround()) { phase = RETRACTING; notifyStateChanged(); break; }
+                BlockPos ground = resolveGroundPos();
+                if (ground == null) { phase = RETRACTING; notifyStateChanged(); break; }
                 if (!powered) break;
                 progress += rate;
                 if (++soundTimer >= 12) {
                     soundTimer = 0;
-                    level.playSound(null, worldPosition.below(), level.getBlockState(worldPosition.below()).getSoundType().getHitSound(), SoundSource.BLOCKS, 0.35f, 0.75f);
+                    level.playSound(null, ground, level.getBlockState(ground).getSoundType().getHitSound(), SoundSource.BLOCKS, 0.35f, 0.75f);
                 }
                 if (progress >= 1f && level instanceof ServerLevel sl) {
-                    heldSample = CoreSampleData.createSampleStack(sl, worldPosition, worldPosition.below(),
+                    heldSample = CoreSampleData.createSampleStack(sl, ground, ground,
                             RockAndStoneConfig.mechanicalCoreDrillMinYield, RockAndStoneConfig.mechanicalCoreDrillMaxYield);
                     phase = RISING; progress = 0f;
                     level.playSound(null, worldPosition, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.5f, 1.15f);
@@ -165,11 +179,13 @@ public class MechanicalCoreDrillBlockEntity extends KineticBlockEntity {
 
     private void spawnDrillParticles() {
         if ((level.getGameTime() & 1L) != 0L) return;
-        BlockState below = level.getBlockState(worldPosition.below());
+        BlockPos ground = resolveGroundPos();
+        if (ground == null) return;
+        BlockState below = level.getBlockState(ground);
         if (below.isAir()) return;
         double a = level.random.nextDouble() * Math.PI * 2.0, r = 0.22 + level.random.nextDouble() * 0.08;
         level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, below),
-                worldPosition.getX() + 0.5 + Math.cos(a) * r, worldPosition.getY() + 0.02, worldPosition.getZ() + 0.5 + Math.sin(a) * r,
+                ground.getX() + 0.5 + Math.cos(a) * r, ground.getY() + 1.02, ground.getZ() + 0.5 + Math.sin(a) * r,
                 Math.cos(a) * 0.04, 0.06, Math.sin(a) * 0.04);
     }
 

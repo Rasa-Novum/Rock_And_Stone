@@ -11,6 +11,7 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import net.rasanovum.rockandstone.*;
 import net.rasanovum.rockandstone.client.CoreSampleClient;
+import net.rasanovum.rosetta.loaders.Platform;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -33,6 +34,11 @@ public final class CoreItems {
             ItemStack held = player.getItemInHand(hand);
             if (!level.isClientSide && level instanceof ServerLevel sl) {
                 BlockPos pos = player.blockPosition();
+                //? if neoforge {
+                if (Platform.INSTANCE.isModLoaded("sable")) {
+                    pos = net.rasanovum.rockandstone.compat.sable.SableCompat.projectOut(sl, player.position());
+                }
+                //?}
                 ItemStack sample = CoreSampleData.createSampleStack(sl, pos, pos,
                         RockAndStoneConfig.coreDrillMinYield, RockAndStoneConfig.coreDrillMaxYield);
                 if (!player.getInventory().add(sample)) player.drop(sample, false);
